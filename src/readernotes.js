@@ -169,7 +169,7 @@ export async function readExport(bytes, fileName, JSZip) {
 // Reader's GET /api/export straight from the browser, with the token Reader
 // keeps as NOTES_TOKEN (Reader answers this site across origins). Throws an
 // Error that says what to fix.
-export async function fetchExport(readerUrl, notesToken, fetchFn = (...a) => fetch(...a)) {
+export async function fetchExport(readerUrl, notesToken, fetchFn = (...a) => fetch(...a), { all = false } = {}) {
 	const token = String(notesToken || "").trim();
 	if (!token) throw new Error("there's no Reader notes token in Settings › Sync and files.");
 	let base;
@@ -177,7 +177,7 @@ export async function fetchExport(readerUrl, notesToken, fetchFn = (...a) => fet
 	const origin = base.origin + base.pathname.replace(/\/+$/, "");
 	let res;
 	try {
-		res = await fetchFn(origin + "/api/export", { headers: { Authorization: "Bearer " + token }, credentials: "omit", cache: "no-store" });
+		res = await fetchFn(origin + "/api/export" + (all ? "?all=1" : ""), { headers: { Authorization: "Bearer " + token }, credentials: "omit", cache: "no-store" });
 	} catch {
 		throw new Error(`couldn't reach ${origin}. Check Reader's address in Settings, and that Reader has the version that lets wr1t3r ask from this page (its NOTES_ORIGINS must include ${typeof location === "object" ? location.origin : "this site"}).`);
 	}

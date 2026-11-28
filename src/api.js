@@ -210,8 +210,9 @@ export const api = {
 		return jsonOrThrow(await call("/api/media/appeal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(book) }));
 	},
 	// Highlights and bookmarks from Reader, through the Worker (worker/readernotes.js) -> {reader, books}.
-	async readerNotes() {
-		return jsonOrThrow(await call("/api/reader/notes"));
+	// all: every book in Reader's library, not only those with notes (Fill book details from Reader).
+	async readerNotes({ all = false } = {}) {
+		return jsonOrThrow(await call("/api/reader/notes" + (all ? "?all=1" : "")));
 	},
 	async usdaSearch(q) {
 		return (await jsonOrThrow(await call("/api/usda/search?" + new URLSearchParams({ q })))).results;
