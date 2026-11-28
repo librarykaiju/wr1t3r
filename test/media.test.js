@@ -216,6 +216,7 @@ test("a book: covers from Google and Open Library, summary, subjects and appeal 
 		assert.deepEqual(n.fields.characters, ["Likeable"]);
 		assert.deepEqual(n.fields.storyline, ["Character-driven"]);
 		assert.equal("vibesAndThemes" in n.fields, false);
+		assert.deepEqual(n.appeal, { model: "claude-opus-5-5", found: true, reason: null });
 		const asked = JSON.parse(web.seen.find((s) => String(s.init.body).includes("output_config")).init.body);
 		assert.equal(asked.model, "claude-opus-5-5");
 		assert.equal(asked.output_config.effort, "low");
@@ -235,6 +236,7 @@ test("a book: covers from Google and Open Library, summary, subjects and appeal 
 		assert.deepEqual(noKey.fields.subjects, ["Robots", "Tea", "science fiction"], "Open Library's subjects without Claude, less \"Fiction\" and \"general\"");
 		assert.deepEqual(noKey.fields.genre, ["Science Fiction"], "genres without Claude too");
 		assert.deepEqual(noKey.fields.tone, [], "no model, no appeal terms");
+		assert.match(noKey.appeal.reason, /no ANTHROPIC_API_KEY secret or AI binding/, "and why, for the log");
 		assert.equal(noKey.fields.coverImage, "", "only https covers");
 	} finally { web.restore(); }
 });

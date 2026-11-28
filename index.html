@@ -248,6 +248,7 @@
 						<button type="button" role="tab" data-tab="features">Features</button>
 						<button type="button" role="tab" data-tab="hotkeys">Hotkeys</button>
 						<button type="button" role="tab" data-tab="sync">Sync and files</button>
+						<button type="button" role="tab" data-tab="logs">Logs</button>
 						<button type="button" role="tab" data-tab="license">License</button>
 						<button type="button" role="tab" data-tab="help">Help</button>
 					</div>
@@ -436,6 +437,12 @@
 					</section>
 					<section class="set-pane" data-tab="features" data-title="Features" role="tabpanel" hidden></section>
 					<section class="set-pane" data-tab="license" data-title="License" role="tabpanel" hidden></section>
+					<section class="set-pane" data-tab="logs" data-title="Logs" role="tabpanel" hidden>
+						<h2>Command log</h2>
+						<p class="hint">What happened when commands ran on this device, newest first: the command, what it looked up, its messages and any errors with the server's reason. Kept on this device only.</p>
+						<div class="seg"><button id="logCopy" type="button">Copy log</button><button id="logClear" type="button">Clear</button></div>
+						<div id="logList" class="log-list" aria-live="polite"></div>
+					</section>
 					<section class="set-pane" data-tab="help" data-title="Help" role="tabpanel" hidden>
 						<h2>In the app</h2>
 						<p class="hint">How to use each part that's on, in a note you can keep or delete.</p>

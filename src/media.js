@@ -4,6 +4,7 @@
 // dialogs reuse the command palette's look.
 
 import { mediaNote, mediaNoteName } from "./medianote.js";
+import { logInfo } from "./cmdlog.js";
 
 // The search dialog. search(q) resolves to [{title, subtitle, thumbnailUrl}];
 // resolves to the chosen result, or null when closed.
@@ -177,7 +178,8 @@ export async function makeMediaNote(k, api, status, { blank = null } = {}) {
 	status(`Looking up “${hit.title}”…`);
 	try {
 		const today = new Date().toLocaleDateString("en-CA");
-		const { fields, year } = await api.mediaNote(k.kind, hit.ref, cover, today);
+		const { fields, year, appeal } = await api.mediaNote(k.kind, hit.ref, cover, today);
+		if (appeal) logInfo(appeal.found ? `Appeal terms for “${fields.title}” from ${appeal.model}.` : `No appeal terms for “${fields.title}”: ${appeal.reason}.`);
 		return { folder: k.folder + "/", name: mediaNoteName(fields.title, year), text: mediaNote(fields, k.heading) };
 	} finally {
 		status("");

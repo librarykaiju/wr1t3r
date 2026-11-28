@@ -15,7 +15,8 @@
 //   pacing, tone, writingStyle, characters, storyline
 //
 //   POST /api/media/appeal {title, author?, series?, summary?, genre?}
-//     -> {appeal: {pacing: [...], ...} | null, model}
+//     -> {appeal: {pacing: [...], ...} | null, model, reason?} (reason: why
+//        there are none, for Settings > Logs)
 
 import { HttpError } from "./util.js";
 
@@ -147,7 +148,10 @@ export async function appealTerms(env, book, fetchFn = fetch) {
 	const claude = !!env.ANTHROPIC_API_KEY;
 	const answer = claude ? await claudeJSON(env, user, fetchFn) : await workersAI(env, user);
 	if (!answer || typeof answer !== "object") throw new HttpError(502, "No answer from the model.");
-	return { appeal: answer.known === false ? null : cleanAppeal(answer), model: claude ? APPEAL_MODEL : AI_MODEL.replace(/^@cf\/[^/]+\//, "") };
+	const model = claude ? APPEAL_MODEL : AI_MODEL.replace(/^@cf\/[^/]+\//, "");
+	if (answer.known === false) return { appeal: null, model, reason: `${model} didn't know this book well enough` };
+	const appeal = cleanAppeal(answer);
+	return appeal ? { appeal, model } : { appeal: null, model, reason: `${model} answered, but with no terms from the lists` };
 }
 
 // StoryGraph's own answers (Moods, Pace, Character- or Plot-Driven?) in these
