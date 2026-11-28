@@ -69,11 +69,8 @@ export function isoDate(d, { withTime = false, timeZone } = {}) {
 
 // ---- XML (WordPress and Evernote exports), without a DOM so it runs anywhere -----------
 
-const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-export const decodeEntities = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => {
-	if (e[0] === "#") { const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return Number.isFinite(n) ? String.fromCodePoint(n) : m; }
-	return ENTITIES[e.toLowerCase()] ?? m;
-});
+export { decodeEntities } from "./entities.js";
+import { decodeEntities } from "./entities.js";
 
 // An element's text: CDATA sections as they are, everything else with entities decoded.
 export function xmlText(inner) {

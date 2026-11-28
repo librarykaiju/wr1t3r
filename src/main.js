@@ -3902,6 +3902,7 @@ function allCommands() {
 		["Pull Reader notes for this book", pullReaderNotesHere, "reader highlights bookmarks audiobook ebook notes sync fetch this book log", true],
 		["Import notes from Reader", importReaderNotes, "reader highlights bookmarks audiobook ebook notes export zip book logs import"],
 		["Fill book genres from subjects", fillBookGenres, "genre genres subjects books open library tags book logs"],
+		["Fix HTML codes in media logs", fixMediaEntities, "html entities amp 39 apostrophe ampersand titles authors apple books cleanup media logs rename"],
 		["Fill book appeal terms", fillBookAppeal, "appeal pacing pace tone mood writing style characters storyline vibes readers advisory novelist book logs backfill"],
 		["Update log ratings and formats", updateRatingsAndFormats, "rating ratings stars star format audiobook comic book logs convert numbers"],
 		["Open stats", () => pickFolder("stats"), "charts graphs reading year review books read storygraph goodreads ratings genres"],
@@ -5734,6 +5735,49 @@ async function fillBookAppeal() {
 	scheduleSync();
 	const found = todo.length - missed.length;
 	toast(`Added appeal terms to ${found} of ${todo.length} book log${todo.length === 1 ? "" : "s"}.` + (missed.length ? ` None for: ${missed.slice(0, 6).join(", ")}${missed.length > 6 ? "…" : ""}` : ""), 10000);
+	folderTouched();
+}
+
+// Media logs whose properties have HTML codes from a bookstore ("A Winter&#39;s
+// Promise") get the real characters back, and a file named from the title is
+// renamed to match, with links to it updated (src/entityfix.js).
+async function fixMediaEntities() {
+	const folders = [...new Set(mediaKinds.map((k) => k.folder).filter(Boolean))].map((f) => f.toLowerCase().replace(/\/*$/, "/"));
+	if (!folders.length) return toast("Media lookups aren't loaded yet; try again in a moment.");
+	const { fixEntities, fixedPath } = await import("./entityfix.js");
+	const todo = visible().filter((n) => !n.binary && /\.md$/i.test(n.path) && folders.some((f) => n.path.toLowerCase().startsWith(f)))
+		.map((n) => ({ path: n.path, fix: fixEntities(n.text || "") })).filter((x) => x.fix);
+	logInfo(`Media folders: ${folders.join(", ")}. ${todo.length} log${todo.length === 1 ? "" : "s"} with HTML codes in their properties.`);
+	if (!todo.length) return toast("No media log has HTML codes in its properties.");
+	if (!confirm(`Fix HTML codes (like &#39; and &amp;) in ${todo.length} media log${todo.length === 1 ? "" : "s"}?\n\nTheir properties get the real characters back, and a file named from its title is renamed to match, with links to it updated.`)) return;
+	const paths = visible().map((n) => n.path), moved = new Map();
+	let renamed = 0;
+	for (const { path, fix } of todo) {
+		await dataviewVault.write(path, () => fix.text);
+		const to = fixedPath(path, fix.title.before, fix.title.after);
+		if (!to || path === editor.path || (taken(to) && to.toLowerCase() !== path.toLowerCase())) {
+			logInfo(`${fix.title.after || path}: properties fixed${to ? ` (not renamed: ${path === editor.path ? "it's open" : "that name is taken"})` : ""}`);
+			continue;
+		}
+		for (const p of visible().map((n) => n.path)) {
+			const n = notes.get(p), t = n?.text;
+			if (!t || n.binary || p === path || (!t.includes("[[") && !t.includes("]("))) continue;
+			const ch = renameEdits(t, p, path, to, paths);
+			if (ch.length) await dataviewVault.write(p, (cur) => applyChanges(cur, renameEdits(cur, p, path, to, paths)));
+		}
+		const text = notes.get(path).text;
+		await change(to, (cur) => ({ path: to, text, base: cur?.base ?? null, dirty: true, deleted: false }));
+		await change(path, (cur) => (cur?.base ? { ...cur, deleted: true, dirty: true } : null));
+		await versions.move(path, to);
+		tabs = tabs.map((p) => (p === path ? to : p));
+		moved.set(path, to);
+		renamed++;
+		logInfo(`${fix.title.after}: properties fixed, renamed to ${to.slice(to.lastIndexOf("/") + 1)}`);
+	}
+	if (moved.size) { saveTabs(); await followPins(moved, paths); }
+	renderTree();
+	scheduleSync();
+	toast(`Fixed HTML codes in ${todo.length} media log${todo.length === 1 ? "" : "s"}${renamed ? `, ${renamed} renamed to match` : ""}.`, 10000);
 	folderTouched();
 }
 
