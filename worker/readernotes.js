@@ -9,7 +9,9 @@
 //   READER_URL          optional; Reader's address, default https://reader.brandonj.ink
 //
 //   GET /api/reader/notes  -> {"reader": <Reader's address>, "books": [...]} as
-//                             Reader's /api/export has them
+//                             Reader's /api/export has them (?all=1: every
+//                             book, with its record and tags, not only those
+//                             with notes)
 
 import { HttpError } from "./util.js";
 
@@ -32,7 +34,7 @@ export async function readerNotesApi(request, env, url, fetchFn = fetch) {
 	const base = readerBase(env);
 	let res;
 	try {
-		res = await fetchFn(base + "/api/export", {
+		res = await fetchFn(base + "/api/export" + (url.searchParams.has("all") ? "?all=1" : ""), {
 			headers: { Authorization: "Bearer " + token, Accept: "application/json" },
 			signal: AbortSignal.timeout(TIMEOUT_MS),
 		});

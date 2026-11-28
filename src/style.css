@@ -2685,3 +2685,9 @@ body.no-health .planner-buttons { display: none !important; }
 }
 :root[data-outline=bold] .md-tl-btn { border: var(--ink-w) solid var(--ink); color: var(--fg); box-shadow: var(--drop-s); }
 :root[data-outline=bold] .md-tl-btn:active { transform: translate(2px, 2px); box-shadow: none; }
+
+/* Fill book details from Reader: the books with no log, to tick. */
+.reader-pick { max-height: min(80vh, 640px); display: flex; flex-direction: column; }
+.reader-pick-list { overflow-y: auto; min-height: 0; flex: 1; margin: 4px 0 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 6px 0; }
+.reader-pick-list .welcome-check { display: block; margin: 0; padding: 4px 0; }
+.reader-pick-list .hint { margin: 0; }

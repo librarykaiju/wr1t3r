@@ -3898,6 +3898,7 @@ function allCommands() {
 		["Import Scrivener project", importScrivener, "scrivener scriv scrivx project novel manuscript binder rtf import move switch bring over"],
 		["Import Day One journal", importDayOne, "day one dayone journal diary entries json export import move switch bring over"],
 		["Import StoryGraph library", importStoryGraph, "storygraph csv export books reading goodreads import"],
+		["Fill book details from Reader", fillFromReader, "reader library record summary blurb pages appeal genres subjects tbr owned books new logs import"],
 		["Pull notes from Reader", pullReaderNotes, "reader highlights bookmarks audiobook ebook notes sync fetch book logs import"],
 		["Pull Reader notes for this book", pullReaderNotesHere, "reader highlights bookmarks audiobook ebook notes sync fetch this book log", true],
 		["Import notes from Reader", importReaderNotes, "reader highlights bookmarks audiobook ebook notes export zip book logs import"],
@@ -5073,7 +5074,7 @@ function saveReaderSettings({ url, token }) {
 // null after saying why not. With the wr1t3r server and no token here, through
 // the Worker (worker/readernotes.js, its READER_NOTES_TOKEN); otherwise
 // straight from the browser with the token in Settings › Sync and files.
-async function pullReaderBooks(rn) {
+async function pullReaderBooks(rn, { all = false } = {}) {
 	if (!navigator.onLine) { toast("Pulling from Reader needs a connection."); return null; }
 	const { url, token: notesToken } = readerSettings();
 	const viaWorker = !onDropbox && !notesToken;
@@ -5082,14 +5083,15 @@ async function pullReaderBooks(rn) {
 		openSettings(true, "sync");
 		return null;
 	}
-	const note = toast("Asking Reader for your notes…", 30000);
+	const note = toast(all ? "Asking Reader for your library…" : "Asking Reader for your notes…", 30000);
 	try {
+		// all: Reader's whole library, as it sent it (src/readerbooks.js reads it).
 		if (viaWorker) {
-			const data = await api.readerNotes();
-			return rn.fromExport(data, data.reader);
+			const data = await api.readerNotes({ all });
+			return all ? data : rn.fromExport(data, data.reader);
 		}
-		const data = await rn.fetchExport(url, notesToken);
-		return rn.fromExport(data, url);
+		const data = await rn.fetchExport(url, notesToken, undefined, { all });
+		return all ? data : rn.fromExport(data, url);
 	} catch (e) {
 		if (e instanceof AuthError) { signOut(SIGNED_OUT); return null; }
 		toast("Couldn't pull from Reader: " + (viaWorker && e.status === 404 ? "this wr1t3r's server doesn't have Pull notes from Reader yet." : e.message), 12000);
@@ -5191,6 +5193,92 @@ async function bringReaderNotes(rn, books) {
 	toast(`From Reader: ${s(items, "new highlight or bookmark", "new highlights and bookmarks")} added. ${s(updated, "log", "logs")} updated, ${created} created, ${unchanged} with nothing new` + (skipped ? `, ${skipped} skipped` : "") + ".", 10000);
 	if (folderTab && shownFolder() === folder) renderFolderView(true);
 	folderTouched();
+}
+
+// Book details from Reader's library (src/readerbooks.js): every book log
+// matched to one of Reader's books gets its summary, pages, appeal terms,
+// subjects, genres, series, volume and format where it has none, and the
+// books with no log are listed so you pick which get a new one.
+async function fillFromReader() {
+	const [rn, rb, sg] = await Promise.all([import("./readernotes.js"), import("./readerbooks.js"), import("./storygraph.js")]);
+	const data = await pullReaderBooks(rn, { all: true });
+	if (!data) return;
+	const books = rb.booksFromExport(data);
+	logInfo(`Reader: ${plural(books.length, "book")} in its library.`);
+	if (!books.length) return toast("Reader's library is empty.");
+	const folder = readerBookFolder();
+	const plan = rn.planImport(books, readerLogs(folder));
+	const today = isoDate(new Date());
+	let filled = 0, same = 0;
+	for (const p of plan.filter((x) => x.path && notes.get(x.path) && !notes.get(x.path).deleted)) {
+		const r = rb.fillDetails(noteText(p.path), p.book);
+		if (!r.filled.length && r.text === noteText(p.path)) { same++; continue; }
+		await dataviewVault.write(p.path, (t) => rb.fillDetails(t, p.book).text);
+		filled++;
+		logInfo(`${p.book.title}: ${r.filled.length ? r.filled.join(", ") : "linked to Reader"}`);
+	}
+	const unsure = plan.filter((x) => x.how === "ask");
+	for (const p of unsure) logInfo(`${p.book.title}: skipped, more than one log could be it (${p.candidates.map(name).join(", ")})`);
+	const fresh = plan.filter((x) => x.how === "new").map((x) => x.book);
+	let created = 0;
+	if (fresh.length) {
+		const pick = await pickReaderBooks(fresh, folder);
+		for (const book of pick) {
+			const r = rb.fillDetails(sg.bookNote(rb.newLogBook(book, today), today), book);
+			await addNote(folder, noteFileName(book.title), r.text);
+			created++;
+			logInfo(`${book.title}: new log (${book.shelf})`);
+		}
+	}
+	renderTree();
+	scheduleSync();
+	toast(`From Reader: ${plural(filled, "log")} filled in, ${created} new, ${same} already up to date` + (unsure.length ? `, ${unsure.length} skipped (see Settings › Logs)` : "") + ".", 10000);
+	if (folderTab && shownFolder() === folder) renderFolderView(true);
+	folderTouched();
+}
+
+// Reader's books with no log, each with a box to tick; resolves to the ones
+// ticked (none ticked to begin with, so a big library makes nothing by itself).
+function pickReaderBooks(books, folder) {
+	return new Promise((resolve) => {
+		const win = document.createElement("div");
+		win.className = "settings-win welcome-win";
+		win.setAttribute("role", "dialog");
+		win.setAttribute("aria-modal", "true");
+		const form = document.createElement("form");
+		form.className = "welcome-box reader-pick";
+		const h = Object.assign(document.createElement("h1"), { textContent: `${plural(books.length, "book")} in Reader with no log` });
+		const hint = Object.assign(document.createElement("p"), { className: "hint", textContent: `Tick the ones to make a log for in ${folderLabel(folder)}. Each gets Reader's details, shelved as Reader has it: TBR if you haven't opened it.` });
+		const all = Object.assign(document.createElement("label"), { className: "welcome-check" });
+		const allBox = Object.assign(document.createElement("input"), { type: "checkbox" });
+		all.append(allBox, " Select all");
+		const listEl = Object.assign(document.createElement("div"), { className: "reader-pick-list" });
+		const boxes = books.map((b) => {
+			const row = Object.assign(document.createElement("label"), { className: "welcome-check" });
+			const box = Object.assign(document.createElement("input"), { type: "checkbox" });
+			const detail = [b.authors.join(", "), b.shelf].filter(Boolean).join(" · ");
+			row.append(box, " ", Object.assign(document.createElement("span"), { textContent: b.title }), Object.assign(document.createElement("span"), { className: "hint", textContent: detail ? " " + detail : "" }));
+			listEl.append(row);
+			return box;
+		});
+		const go = Object.assign(document.createElement("button"), { type: "submit", textContent: "Make 0 logs", disabled: true });
+		const cancel = Object.assign(document.createElement("button"), { type: "button", className: "quiet", textContent: "Skip" });
+		const count = () => { const n = boxes.filter((b) => b.checked).length; go.textContent = `Make ${plural(n, "log")}`; go.disabled = !n; allBox.checked = n === boxes.length; };
+		allBox.addEventListener("change", () => { boxes.forEach((b) => (b.checked = allBox.checked)); count(); });
+		boxes.forEach((b) => b.addEventListener("change", count));
+		const actions = Object.assign(document.createElement("div"), { className: "welcome-actions" });
+		actions.append(cancel, go);
+		form.append(h, hint, all, listEl, actions);
+		win.append(form);
+		const done = (picked) => { win.remove(); document.removeEventListener("keydown", esc, true); resolve(picked); };
+		const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); done([]); } };
+		document.addEventListener("keydown", esc, true);
+		cancel.addEventListener("click", () => done([]));
+		form.addEventListener("submit", (e) => { e.preventDefault(); done(books.filter((_, i) => boxes[i].checked)); });
+		document.body.append(win);
+		count();
+		allBox.focus();
+	});
 }
 
 // Logs' ratings as stars ("rating: 4" -> ⭐⭐⭐⭐) and book formats as the

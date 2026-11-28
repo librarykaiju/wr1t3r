@@ -365,6 +365,8 @@ test("the browser pull asks Reader with the token and says what's wrong when it 
 	const data = await fetchExport("https://reader.brandonj.ink/", "tok", ok);
 	assert.equal(data.books.length, 2);
 	assert.deepEqual(asked, ["https://reader.brandonj.ink/api/export", "Bearer tok", "omit"]);
+	await fetchExport("https://reader.brandonj.ink", "tok", ok, { all: true });
+	assert.equal(asked[0], "https://reader.brandonj.ink/api/export?all=1", "the whole library");
 	await assert.rejects(fetchExport("https://r", "", ok), /no Reader notes token/);
 	await assert.rejects(fetchExport("not a url", "tok", ok), /isn't an address/);
 	await assert.rejects(fetchExport("https://r", "tok", async () => new Response("{}", { status: 401 })), /turned the token down/);
@@ -385,6 +387,8 @@ test("the Worker's /api/reader/notes needs wr1t3r's token, then asks Reader with
 	assert.deepEqual(asked, ["https://reader.brandonj.ink/api/export", "Bearer n"]);
 	assert.equal(r.reader, "https://reader.brandonj.ink");
 	assert.equal(r.books.length, 2);
+	await readerNotesApi(new Request("https://w/api/reader/notes?all=1"), env, new URL("https://w/api/reader/notes?all=1"), fake);
+	assert.equal(asked[0], "https://reader.brandonj.ink/api/export?all=1", "?all=1 passed on");
 	await assert.rejects(readerNotesApi(new Request("https://w/api/reader/notes"), { WR1T3R_TOKEN: "t" }, new URL("https://w/api/reader/notes"), fake), /READER_NOTES_TOKEN/);
 	await assert.rejects(readerNotesApi(new Request("https://w/api/reader/notes"), env, new URL("https://w/api/reader/notes"), async () => new Response("{}", { status: 401 })), /turned the token down/);
 	await assert.rejects(readerNotesApi(new Request("https://w/api/reader/notes"), { ...env, READER_URL: "http://evil.example" }, new URL("https://w/api/reader/notes"), fake), /https/);
