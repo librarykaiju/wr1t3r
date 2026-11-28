@@ -15,6 +15,7 @@ export const SITE_KEYS = PRODUCT ? new Set() : new Set([
 	"author",
 	"banner",
 	"categories",
+	"characters",
 	"classification",
 	"completed",
 	"country",
@@ -54,6 +55,7 @@ export const SITE_KEYS = PRODUCT ? new Set() : new Set([
 	"length",
 	"medium",
 	"modified",
+	"pacing",
 	"pages",
 	"performers",
 	"permalink",
@@ -75,6 +77,7 @@ export const SITE_KEYS = PRODUCT ? new Set() : new Set([
 	"status",
 	"Status",
 	"sticky",
+	"storyline",
 	"streamingServices",
 	"studio",
 	"subjects",
@@ -85,6 +88,7 @@ export const SITE_KEYS = PRODUCT ? new Set() : new Set([
 	"thumbnail",
 	"title",
 	"Title",
+	"tone",
 	"tracks",
 	"type",
 	"url",
@@ -95,5 +99,6 @@ export const SITE_KEYS = PRODUCT ? new Set() : new Set([
 	"who",
 	"writer",
 	"writers",
+	"writingStyle",
 	"year"
 ]);
