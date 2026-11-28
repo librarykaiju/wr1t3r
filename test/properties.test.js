@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Text } from "@codemirror/state";
 import { frontmatterLines } from "../src/frontmatter.js";
-import { readRows, setEdit, convertEdit, removeEdit, renameEdit, addEdit, keyProblem, readTypes, writeTypes, scalarText, itemsOf } from "../src/properties.js";
+import { readRows, setEdit, convertEdit, removeEdit, renameEdit, moveEdit, addEdit, keyProblem, readTypes, writeTypes, scalarText, itemsOf } from "../src/properties.js";
 
 const doc = (s) => Text.of(s.split("\n"));
 const rows = (s, types) => { const d = doc(s); return readRows(d, frontmatterLines(d), types); };
@@ -100,4 +100,19 @@ test("a quoted string over several lines is one YAML row, not a property per lin
 	const s = '---\nsummary: "One.\n\nEveryone has an agenda: graduate or die."\nsticky: false\n---\n';
 	assert.deepEqual(rows(s).map((r) => [r.key, r.type]), [["summary", "yaml"], ["sticky", "checkbox"]]);
 	assert.equal(row(s, "summary").last, 4);
+});
+
+test("moving a property takes all its lines and leaves the rest where they were", () => {
+	const S = "---\ntitle: A\nauthor:\n  - X\n  - Y\n# kept here\npages: 3\n---\nBody";
+	const mv = (key, before) => {
+		const d = doc(S), changes = moveEdit(d, rows(S), key, before);
+		let out = S;
+		for (const c of [...changes].sort((a, b) => b.from - a.from)) out = out.slice(0, c.from) + c.insert + out.slice(c.to ?? c.from);
+		return out;
+	};
+	assert.equal(mv("pages", "title"), "---\npages: 3\ntitle: A\nauthor:\n  - X\n  - Y\n# kept here\n---\nBody");
+	assert.equal(mv("author", null), "---\ntitle: A\n# kept here\npages: 3\nauthor:\n  - X\n  - Y\n---\nBody");
+	assert.equal(mv("title", "pages"), "---\nauthor:\n  - X\n  - Y\n# kept here\ntitle: A\npages: 3\n---\nBody");
+	assert.deepEqual(moveEdit(doc(S), rows(S), "title", "author"), [], "already there");
+	assert.deepEqual(moveEdit(doc(S), rows(S), "pages", null), [], "already last");
 });

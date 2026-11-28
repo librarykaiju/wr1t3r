@@ -13,7 +13,7 @@ import { linkOpener } from "./links.js";
 import { notePath, vaultHost, vaultChanged } from "./vault.js";
 import { SITE_KEYS } from "./sitekeys.js";
 import { healthDayOf } from "./planner.js";
-import { TYPES, TYPE_LABELS, DATE_KEY, isTagsKey, readRows, itemsOf, setEdit, convertEdit, removeEdit, renameEdit, addEdit, keyProblem, suggest, CHOICES, choiceFor, choiceOptions } from "./properties.js";
+import { TYPES, TYPE_LABELS, DATE_KEY, isTagsKey, readRows, itemsOf, setEdit, convertEdit, removeEdit, renameEdit, moveEdit, addEdit, keyProblem, suggest, CHOICES, choiceFor, choiceOptions } from "./properties.js";
 
 const FENCE = /^---[ \t]*$/;
 const CLOSE = /^(?:---|\.\.\.)[ \t]*$/;
@@ -572,10 +572,13 @@ function rowDOM(view, r, readOnly) {
 	const row = el("div", "md-prop" + (r.mismatch ? " md-prop-mismatch" : ""));
 	row.dataset.key = r.key;
 	const key = el(readOnly ? "span" : "button", "md-prop-key");
-	if (!readOnly) { key.type = "button"; key.title = "Rename, change the type or remove"; }
+	if (!readOnly) { key.type = "button"; key.title = "Rename, move, change the type or remove (or drag to move)"; }
 	key.append(el("span", "md-prop-icon", ICONS[r.type] || "Aa"), el("span", "md-prop-name", r.key));
 	if (r.mismatch) key.title = `This value isn't a ${TYPE_LABELS[typesOf(view.state)[r.key]] || "match"}; it shows as ${TYPE_LABELS[r.type]}`;
-	if (!readOnly) key.addEventListener("click", () => keyMenu(view, r.key, key));
+	if (!readOnly) {
+		key.addEventListener("click", (e) => { if (key.dataset.dragged) { delete key.dataset.dragged; e.preventDefault(); return; } keyMenu(view, r.key, key); });
+		dragToMove(view, r.key, key);
+	}
 	row.append(key, valueDOM(view, r, readOnly));
 	return row;
 }
@@ -739,15 +742,74 @@ function menu(entries, x, y) {
 	box.querySelector("button")?.focus();
 }
 
-// A property name's menu: Rename, its type, Remove.
+// The property's rows as they are now, in order.
+function rowsNow(state) {
+	const fm = frontmatterLines(state.doc);
+	return fm ? readRows(state.doc, fm, typesOf(state)) : [];
+}
+// Moves a property above the one named before (null: to the bottom).
+function moveRow(view, key, before) {
+	const change = moveEdit(view.state.doc, rowsNow(view.state), key, before);
+	if (change.length) edit(view, change);
+	focusLater(view, key);
+}
+
+// Dragging a property's name up or down moves it there (a mouse or pen; on a
+// touch screen its menu's Move up and Move down do it, so a swipe still scrolls).
+function dragToMove(view, key, btn) {
+	btn.addEventListener("pointerdown", (down) => {
+		if (down.button !== 0 || down.pointerType === "touch") return;
+		const box = btn.closest(".md-props-rows");
+		if (!box) return;
+		let dragging = false, before;
+		const clear = () => box.querySelectorAll(".md-drop-before, .md-drop-after").forEach((k) => k.classList.remove("md-drop-before", "md-drop-after"));
+		const move = (e) => {
+			if (!dragging) {
+				if (Math.abs(e.clientY - down.clientY) < 6) return;
+				dragging = true;
+				btn.setPointerCapture(down.pointerId);
+				btn.classList.add("md-prop-dragging");
+			}
+			e.preventDefault();
+			const keys = [...box.querySelectorAll(".md-prop-key")];
+			const next = keys.find((k) => { const b = k.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+			before = next ? next.closest(".md-prop").dataset.key : null;
+			clear();
+			if (next) next.classList.add("md-drop-before"); else keys.at(-1)?.classList.add("md-drop-after");
+		};
+		const up = () => {
+			btn.removeEventListener("pointermove", move);
+			btn.removeEventListener("pointerup", up);
+			btn.removeEventListener("pointercancel", up);
+			if (!dragging) return;
+			btn.dataset.dragged = "1";
+			btn.classList.remove("md-prop-dragging");
+			clear();
+			if (before !== key) moveRow(view, key, before);
+		};
+		btn.addEventListener("pointermove", move);
+		btn.addEventListener("pointerup", up);
+		btn.addEventListener("pointercancel", up);
+	});
+}
+
+// A property name's menu: Rename, Move, its type, Remove.
 function keyMenu(view, key, anchor) {
 	const r = rowNamed(view.state, key);
 	if (!r) return;
+	const rows = rowsNow(view.state), i = rows.findIndex((x) => x.key === key);
+	const moves = [
+		i > 0 && ["Move to top", () => moveRow(view, key, rows[0].key)],
+		i > 0 && ["Move up", () => moveRow(view, key, rows[i - 1].key)],
+		i < rows.length - 1 && ["Move down", () => moveRow(view, key, rows[i + 2]?.key ?? null)],
+		i < rows.length - 1 && ["Move to bottom", () => moveRow(view, key, null)],
+	].filter(Boolean);
 	const at = anchor.getBoundingClientRect();
 	const fixed = r.type === "tags" || r.type === "yaml";
 	const types = fixed ? [] : TYPES.map((t) => [(t === r.type ? "✓ " : " ") + TYPE_LABELS[t], () => setType(view, key, t), "md-type-item"]);
 	menu([
 		["Rename…", () => renameRow(view, key)],
+		...(moves.length ? [null, ...moves] : []),
 		...(types.length ? [null, ...types] : []),
 		null,
 		["Remove", () => { const now = rowNamed(view.state, key); if (now) edit(view, removeEdit(view.state.doc, now)); }, "danger"],
