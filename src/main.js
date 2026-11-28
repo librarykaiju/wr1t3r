@@ -5722,8 +5722,9 @@ async function fillBookAppeal() {
 			} catch (e) {
 				if (e instanceof AuthError) return signOut(SIGNED_OUT);
 				logError(book.title, e);
-				// No key or AI binding on the Worker: every other book would fail the same way.
-				if (e.status === 501) return toast(e.message, 10000);
+				// No model on the Worker (501) or its Anthropic key was refused (503):
+				// every other book would fail the same way.
+				if (e.status === 501 || e.status === 503) return toast(e.message, 15000);
 				missed.push(book.title);
 			}
 		}
