@@ -792,7 +792,14 @@ const NOTE = {
 		const genre = genresFromSubjects([...tags.subjects, ...allSubjects]);
 		// Appeal terms work without a summary too (the model may know the
 		// book); one it doesn't know gets none. A failure only leaves them empty.
-		const appeal = (await soon(() => appealTerms(env, { title: b.title, author: b.authors, summary, genre }), null, APPEAL_WAIT))?.appeal || {};
+		const got = await soon(async () => {
+			try {
+				return (await appealTerms(env, { title: b.title, author: b.authors, summary, genre })) || { reason: "the Worker has no ANTHROPIC_API_KEY secret or AI binding" };
+			} catch (e) {
+				return { reason: e.message || String(e) };
+			}
+		}, null, APPEAL_WAIT) || { reason: `no answer within ${APPEAL_WAIT / 1000} seconds` };
+		const appeal = got.appeal || {};
 		return {
 			fields: {
 				title: b.title, author: b.authors, series: [], volume: null, format: [], pages: b.pages,
@@ -801,6 +808,8 @@ const NOTE = {
 				coverImage: cover ?? "", summary, sticky: false, publish: false, date: today, eyebrow: null,
 			},
 			year: str(ref.year, 10),
+			// How the appeal terms went, for Settings > Logs.
+			appeal: { model: got.model || null, found: !!got.appeal, reason: got.appeal ? null : got.reason || null },
 		};
 	},
 	async music(env, ref, { cover, today }) {

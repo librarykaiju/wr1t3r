@@ -30,6 +30,7 @@ import { openSearchPanel } from "@codemirror/search";
 import { local, meta, persist } from "./store.js";
 import { resolveAttachment, attachmentURL, attachmentBlob } from "./attachments.js";
 import { api, token, setToken, AuthError } from "./api.js";
+import { runLogged, logNotice, logInfo, logError, logEntries, logText, clearLog, onLog } from "./cmdlog.js";
 import { openStorage, registerStorage, storageKind, setStorageKind } from "./storage.js";
 import { notebookCalendar, eventName, CALENDAR_FOLDER } from "./notecal.js";
 import { googleClientId, googleTokens, googleHas, beginGoogleSignIn, finishGoogleSignIn, isGoogleReturn, forgetGoogle, googleClient, GoogleSignInEnded, CALENDAR_SCOPES } from "./google.js";
@@ -1997,7 +1998,7 @@ function openPin(pin, path) {
 	const c = allCommands().find((x) => x.label.toLowerCase() === want);
 	if (!c) return toast(`There's no command called “${k.command}”.`);
 	if (c.needsNote) return toast(`“${c.label}” needs a note open.`);
-	c.run();
+	runLogged(c.label, c.run);
 }
 
 // A folder tile: the folder, opened and in view, in the notes list.
@@ -3944,7 +3945,7 @@ function commandPalette() {
 		.map((c) => ({
 			label: c.label, keywords: c.keywords,
 			detail: showKey(keys.byLabel[c.label], MAC) || (c.editor ? "insert" : undefined),
-			run: c.editor ? () => { view.focus(); c.run(view); } : c.run,
+			run: c.editor ? () => { view.focus(); c.run(view); } : () => runLogged(c.label, c.run),
 		}));
 	openPalette({ placeholder: "Run a command…", items });
 }
@@ -3967,7 +3968,7 @@ function onHotkey(e) {
 	if (c.editor && (document.activeElement !== view.contentDOM || (c.table && !inTable(view.state)))) return;
 	e.preventDefault();
 	e.stopPropagation();
-	c.editor ? c.run(view) : c.run();
+	c.editor ? c.run(view) : runLogged(c.label, c.run);
 }
 
 // Settings > Hotkeys: pick a command, then press its new keys.
@@ -5699,6 +5700,7 @@ async function fillBookAppeal() {
 	const inFolder = (p) => p.toLowerCase().startsWith(folder.toLowerCase().replace(/\/*$/, "/"));
 	const todo = visible().filter((n) => !n.binary && /\.md$/i.test(n.path) && inFolder(n.path))
 		.map((n) => ({ path: n.path, book: appealRequest(n.text || "") })).filter((x) => x.book);
+	logInfo(`Book folder: ${folder}. ${todo.length} log${todo.length === 1 ? "" : "s"} with a title, an author and no appeal terms.`);
 	if (!todo.length) return toast("Every book log has appeal terms.");
 	if (!navigator.onLine) return toast("Appeal terms need a connection.");
 	if (!confirm(`Look up appeal terms for ${todo.length} book log${todo.length === 1 ? "" : "s"} with none?\n\nPacing, tone, writing style, characters and storyline, picked by a model from a fixed list of readers' advisory terms. A book it doesn't know is left empty. Logs with any of these already filled in are skipped.`)) return;
@@ -5709,11 +5711,17 @@ async function fillBookAppeal() {
 			note.set(`Appeal terms: ${i + 1} of ${todo.length}…`);
 			const { path, book } = todo[i];
 			try {
-				const { appeal } = await api.mediaAppeal(book);
-				if (appeal) await dataviewVault.write(path, (t) => withAppeal(t, appeal));
-				else missed.push(book.title);
+				const { appeal, model, reason } = await api.mediaAppeal(book);
+				if (appeal) {
+					await dataviewVault.write(path, (t) => withAppeal(t, appeal));
+					logInfo(`${book.title}: ${Object.entries(appeal).map(([k, v]) => `${k} ${v.join(", ")}`).join("; ")} (${model})`);
+				} else {
+					missed.push(book.title);
+					logInfo(`${book.title}: no terms (${reason || `${model} didn't know this book`})`);
+				}
 			} catch (e) {
 				if (e instanceof AuthError) return signOut(SIGNED_OUT);
+				logError(book.title, e);
 				// No key or AI binding on the Worker: every other book would fail the same way.
 				if (e.status === 501) return toast(e.message, 10000);
 				missed.push(book.title);
@@ -5769,6 +5777,7 @@ function clipFromHash() {
 // its ×. The same text again just stays up longer. Returns { set, close }.
 const MAX_NOTICES = 4;
 function toast(text, ms = 4000, title = "") {
+	logNotice(title ? `${title}: ${text}` : text);
 	const list = $("noticeList");
 	let el = [...list.children].find((n) => n.dataset.text === title + "\n" + text);
 	if (!el) {
@@ -6013,6 +6022,7 @@ function showSettingsTab(tab, onPhoneList = false) {
 	if (tab === "features") renderFeatureSettings();
 	if (tab === "license") renderLicenseSettings();
 	if (tab === "hotkeys") renderHotkeyTab();
+	if (tab === "logs") renderLogTab();
 	if (tab === "sync") {
 		$("setSynced").textContent = $("status").title || $("status").textContent || "Not yet this session";
 		$("setStorage").textContent = onFolder ? folderPlace() : onNextcloud ? nextcloudPlace() : onDrive ? "Notes are kept in your Google Drive, in the wr1t3r folder. wr1t3r only sees files it put there itself, so add notes and pictures with Upload." : onDropbox ? `Notes are kept in your Dropbox, in ${DROPBOX_FOLDER}.` : "";
@@ -6084,6 +6094,39 @@ function renderHotkeyTab() {
 		b.append(name, key);
 		b.addEventListener("click", () => captureHotkey(c.label));
 		list.append(b);
+	}
+}
+
+// Settings > Logs: what commands did, newest first (src/cmdlog.js).
+let logTabWired = false;
+function renderLogTab() {
+	if (!logTabWired) {
+		logTabWired = true;
+		$("logCopy").addEventListener("click", async () => {
+			try { await navigator.clipboard.writeText(logText()); toast("Copied the log."); } catch { toast("Couldn't copy; select the text instead."); }
+		});
+		$("logClear").addEventListener("click", () => { clearLog(); });
+		onLog(() => { if (!$("settings").hidden && !document.querySelector('.set-pane[data-tab="logs"]').hidden) renderLogTab(); });
+	}
+	const list = $("logList");
+	const all = logEntries().reverse();
+	list.replaceChildren();
+	if (!all.length) list.append(Object.assign(document.createElement("p"), { className: "hint", textContent: "Nothing yet. Run a command and what happens shows up here." }));
+	for (const e of all) {
+		const row = document.createElement("div");
+		row.className = `log-row log-${e.level}`;
+		const when = document.createElement("time");
+		when.dateTime = e.at;
+		const d = new Date(e.at);
+		when.textContent = d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+		const level = document.createElement("span");
+		level.className = "log-level";
+		level.textContent = { run: "ran", info: "info", notice: "shown", error: "error" }[e.level] || e.level;
+		const text = document.createElement("span");
+		text.className = "log-text";
+		text.textContent = e.text;
+		row.append(when, level, text);
+		list.append(row);
 	}
 }
 

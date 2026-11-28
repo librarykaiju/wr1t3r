@@ -53,7 +53,9 @@ test("POST /api/media/appeal asks Claude, and a book it doesn't know gets nothin
 	} finally { web.restore(); }
 	web = fakeClaude(text({ known: false, pacing: ["Steady"], tone: [], writingStyle: [], characters: [], storyline: [] }));
 	try {
-		assert.equal((await (await post(e, { title: "Untitled Draft" })).json()).appeal, null, "unknown: no guessed terms");
+		const r = await (await post(e, { title: "Untitled Draft" })).json();
+		assert.equal(r.appeal, null, "unknown: no guessed terms");
+		assert.match(r.reason, /didn't know this book/);
 	} finally { web.restore(); }
 	web = fakeClaude({ stop_reason: "refusal", content: [] });
 	try {
