@@ -13,6 +13,9 @@
 //                                            already exists (no result picked)
 //   POST /api/media/note {kind, ref, cover, today}
 //                                         -> {fields, year} (the note's properties, in order)
+//   POST /api/media/appeal {title, author, series, volume, summary, genre}
+//                                         -> {appeal, model}: a book log's appeal
+//                                            terms (worker/appeal.js)
 //
 // ref is whatever search returned for the chosen result, handed back as is.
 //
@@ -24,7 +27,11 @@
 //                         games: box art as a cover option (a Twitch app,
 //                         dev.twitch.tv/console/apps)
 //   COMICVINE_API_KEY     comics (free at comicvine.gamespot.com/api)
-//   ANTHROPIC_API_KEY     books: subject headings and vibe tags from the summary
+//   ANTHROPIC_API_KEY     books: subject headings from the summary, and appeal
+//                         terms (pacing, tone, writing style, characters,
+//                         storyline; worker/appeal.js)
+//   AI                    books: appeal terms from Workers AI when there's no
+//                         ANTHROPIC_API_KEY
 //   GOOGLE_BOOKS_API_KEY  books: Google Books in the search, its covers and
 //                         summaries (Google stopped answering without a key)
 //   MEDIA_MOVIE_FOLDER, MEDIA_BOOK_FOLDER, MEDIA_MUSIC_FOLDER, MEDIA_GAME_FOLDER,
@@ -38,6 +45,7 @@
 
 import { HttpError } from "./util.js";
 import { genresFromSubjects, JUNK_SUBJECT } from "./genres.js";
+import { appealTerms, appealReady, APPEAL_KEYS } from "./appeal.js";
 import { wikiSearch, wikiCovers, wikiMovie, wikiGame, wikiComic, isQid, looseTitle } from "./wikimedia.js";
 
 // In a page, a User-Agent header can't be set and would only cost a preflight.
@@ -71,6 +79,11 @@ export async function mediaApi(request, env, url) {
 		};
 	}
 	const body = m === "POST" ? await request.json().catch(() => null) : null;
+	if (p === "/api/media/appeal" && m === "POST") {
+		if (!appealReady(env)) throw new HttpError(501, "Appeal terms need the ANTHROPIC_API_KEY secret or the AI binding on the Worker", { setup: true });
+		if (!str(body?.title, 300).trim()) throw new HttpError(400, "title: the book's title");
+		return appealTerms(env, body);
+	}
 	const kind = m === "POST" ? body?.kind : url.searchParams.get("kind");
 	const k = KINDS[kind];
 	if (!k) throw new HttpError(400, "kind: one of " + Object.keys(KINDS).join(", "));
@@ -259,7 +272,7 @@ async function appleBooks(v) {
 			title: b.trackName,
 			subtitle: [b.artistName, year].filter(Boolean).join(" - "),
 			thumbnailUrl: httpsUrl(b.artworkUrl100) || undefined,
-			ref: { title: b.trackName, authors: b.artistName ? splitList(b.artistName.replace(/\s*&\s*/g, ", ")) : [], year, coverUrl: httpsUrl(bigArtwork(b.artworkUrl100)), summary: plainText(b.description) },
+			ref: { title: b.trackName, authors: b.artistName ? splitList(b.artistName.replace(/\s*&\s*/g, ", ")) : [], year, coverUrl: httpsUrl(bigArtwork(b.artworkUrl100)), summary: plainText(b.description), subjects: storeSubjects(b.genres) },
 		};
 	});
 }
@@ -274,9 +287,16 @@ async function googleSearch(env, v) {
 			title,
 			subtitle: [(b.authors || []).join(", "), year].filter(Boolean).join(" - "),
 			thumbnailUrl: thumb || undefined,
-			ref: { title, authors: b.authors || [], year, coverUrl: thumb ? bigGoogleCover(thumb) : "", summary: plainText(b.description), pages: b.pageCount || null },
+			ref: { title, authors: b.authors || [], year, coverUrl: thumb ? bigGoogleCover(thumb) : "", summary: plainText(b.description), pages: b.pageCount || null, subjects: storeSubjects(b.categories) },
 		};
 	});
+}
+
+// A bookstore's categories (Apple's "Sci-Fi & Fantasy", Google's "Fiction /
+// Fantasy / Epic"), kept on the result for the genres when there's no Open
+// Library work to read subjects from. Apple's "Books" says nothing.
+function storeSubjects(list) {
+	return [...new Set((Array.isArray(list) ? list : []).map((s) => str(s, 120).trim()).filter((s) => s && !/^(books|ebooks)$/i.test(s)))].slice(0, 10);
 }
 
 // A title without a leading article, for matching "Calamities" to "The
@@ -324,23 +344,22 @@ function uniqueSubjects(list) {
 	return out;
 }
 
+// How long a new book log waits for its appeal terms before going without.
+const APPEAL_WAIT = 30000;
+
 const TAG_MODEL = "claude-haiku-4-5-20251001";
 
 async function bookTags(env, title, author, summary) {
-	const none = { subjects: [], vibesAndThemes: [] };
+	const none = { subjects: [] };
 	if (!env.ANTHROPIC_API_KEY || !summary) return none;
 	const prompt = `Book: "${title}"${author ? ` by ${author}` : ""}
 
 Description:
 ${summary}
 
-Give two things back:
+"subjects": 3-6 real Library of Congress Subject Headings (LCSH) that would actually be assigned to this book -- genuine LCSH terms in their standard form (e.g. "Fantasy fiction", "Robots -- Fiction", "Human-robot relations -- Fiction"), not invented categories.
 
-1. "subjects": 3-6 real Library of Congress Subject Headings (LCSH) that would actually be assigned to this book -- genuine LCSH terms in their standard form (e.g. "Fantasy fiction", "Robots -- Fiction", "Human-robot relations -- Fiction"), not invented categories.
-
-2. "vibesAndThemes": at most 2 short tags each (title case, up to 10 total, no category labels) for: Mood/Tone (emotional tone/atmosphere), Style (prose/writing style), Characters (archetypes/dynamics), Storyline (plot shape/tropes), Pacing (e.g. "Slow Burn", "Fast-Paced").
-
-Respond with ONLY a JSON object: {"subjects": [...], "vibesAndThemes": [...]}. No other text.`;
+Respond with ONLY a JSON object: {"subjects": [...]}. No other text.`;
 	return quietly(async () => {
 		const data = await getJSON("https://api.anthropic.com/v1/messages", {
 			method: "POST",
@@ -348,10 +367,7 @@ Respond with ONLY a JSON object: {"subjects": [...], "vibesAndThemes": [...]}. N
 			body: JSON.stringify({ model: TAG_MODEL, max_tokens: 768, messages: [{ role: "user", content: prompt }] }),
 		});
 		const out = JSON.parse((data.content?.[0]?.text || "").trim());
-		return {
-			subjects: Array.isArray(out.subjects) ? out.subjects.map(String) : [],
-			vibesAndThemes: Array.isArray(out.vibesAndThemes) ? out.vibesAndThemes.map(String) : [],
-		};
+		return { subjects: Array.isArray(out.subjects) ? out.subjects.map(String) : [] };
 	}, none);
 }
 
@@ -368,6 +384,7 @@ function bookRef(ref) {
 		title: str(ref.title),
 		authors: Array.isArray(ref.authors) ? ref.authors.slice(0, 10).map((a) => str(a, 200)) : [],
 		coverId: Number.isInteger(ref.coverId) && ref.coverId > 0 ? ref.coverId : null,
+		subjects: Array.isArray(ref.subjects) ? ref.subjects.slice(0, 20).map((s) => str(s, 120)).filter(Boolean) : [],
 		pages: Number.isInteger(ref.pages) && ref.pages > 0 && ref.pages < 100000 ? ref.pages : null,
 	};
 }
@@ -762,7 +779,7 @@ const NOTE = {
 	},
 	async book(env, ref, { cover, today }) {
 		const b = bookRef(ref);
-		let summary = b.summary, olSubjects = [], allSubjects = [];
+		let summary = b.summary, olSubjects = [], allSubjects = b.subjects;
 		if (b.workKey) await quietly(async () => {
 			const w = await getJSON(`https://openlibrary.org${b.workKey}.json`);
 			summary = textOf(w.description) || summary;
@@ -772,11 +789,15 @@ const NOTE = {
 		if (!summary && b.workKey) summary = await quietly(async () => ((await editions(b.workKey)).entries || []).map((e) => textOf(e.description)).find(Boolean) || "", "");
 		if (!summary) summary = await quietly(async () => (await googleBooks(env, b.title, b.authors[0], 1)).items?.[0]?.volumeInfo?.description || "", "");
 		const tags = await bookTags(env, b.title, b.authors[0], summary);
+		const genre = genresFromSubjects([...tags.subjects, ...allSubjects]);
+		// Appeal terms work without a summary too (the model may know the
+		// book); one it doesn't know gets none. A failure only leaves them empty.
+		const appeal = (await soon(() => appealTerms(env, { title: b.title, author: b.authors, summary, genre }), null, APPEAL_WAIT))?.appeal || {};
 		return {
 			fields: {
 				title: b.title, author: b.authors, series: [], volume: null, format: [], pages: b.pages,
 				subjects: tags.subjects.length ? tags.subjects : olSubjects,
-				genre: genresFromSubjects([...tags.subjects, ...allSubjects]), vibesAndThemes: tags.vibesAndThemes, shelf: [], rating: [],
+				genre, ...Object.fromEntries(APPEAL_KEYS.map((k) => [k, appeal[k] || []])), shelf: [], rating: [],
 				coverImage: cover ?? "", summary, sticky: false, publish: false, date: today, eyebrow: null,
 			},
 			year: str(ref.year, 10),

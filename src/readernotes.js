@@ -371,7 +371,7 @@ export function logFormats(formats) {
 // What src/storygraph.js bookNote needs to make a new log for the book.
 export function newLogBook(book, today) {
 	return {
-		title: book.title, authors: book.authors, format: null, vibes: [], tags: [], review: "", rating: null,
+		title: book.title, authors: book.authors, format: null, appeal: {}, tags: [], review: "", rating: null,
 		shelf: book.status === "finished" ? "Finished" : book.status === "reading" ? "Currently Reading" : null,
 		finished: null, added: today,
 	};

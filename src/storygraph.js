@@ -12,6 +12,7 @@ import { parseFrontmatter } from "./dvpage.js";
 import { setProperty } from "./bases.js";
 import { formatFor } from "./properties.js";
 import { genresFromSubjects, JUNK_SUBJECT } from "../worker/genres.js";
+import { APPEAL_KEYS, storyGraphAppeal } from "../worker/appeal.js";
 
 // RFC 4180 CSV: quoted fields may hold commas, quotes ("") and line breaks.
 export function parseCsv(text) {
@@ -72,11 +73,8 @@ export function readExport(text) {
 			added: day(get(r, "added")),
 			finished,
 			rating: rating > 0 ? "⭐".repeat(Math.min(5, Math.max(1, Math.round(rating)))) : null,
-			vibes: [
-				...list(get(r, "moods")).map(cap),
-				...(/^(fast|medium|slow)$/.test(pace) ? [cap(pace) + "-paced"] : []),
-				...(/^plot/.test(driven) ? ["Plot-driven"] : /^character/.test(driven) ? ["Character-driven"] : []),
-			],
+			// Moods into tone, pace into pacing, plot or character into storyline.
+			appeal: storyGraphAppeal(list(get(r, "moods")).map(cap), pace, driven),
 			tags: list(get(r, "tags")).map((t) => t.replace(/^#/, "").replace(/\s+/g, "-").toLowerCase()),
 			review: get(r, "review"),
 		};
@@ -103,7 +101,7 @@ export function bookNote(b, today) {
 		"pages:",
 		"subjects: []",
 		"genre: []",
-		...yamlList("vibesAndThemes", b.vibes),
+		...APPEAL_KEYS.flatMap((k) => yamlList(k, b.appeal?.[k] || [])),
 		...yamlList("shelf", b.shelf ? [b.shelf] : []),
 		...yamlList("rating", b.rating ? [b.rating] : []),
 		"coverImage:",
@@ -126,7 +124,7 @@ export function bookNote(b, today) {
 const empty = (v) => v == null || (Array.isArray(v) ? !v.some((x) => String(x ?? "").trim()) : !String(v).trim());
 
 // An existing log with what StoryGraph knows filled in where the log has
-// nothing (shelf, rating, finished, format), and moods and tags added to
+// nothing (shelf, rating, finished, format), and moods, pace and tags added to
 // what's there. Nothing already written is changed, and the body is left alone.
 export function mergeBook(text, b) {
 	const p = parseFrontmatter(text);
@@ -141,7 +139,7 @@ export function mergeBook(text, b) {
 		const more = values.filter((v) => !lower.has(v.toLowerCase()));
 		if (more.length) t = setProperty(t, key, [...have, ...more]);
 	};
-	add("vibesAndThemes", b.vibes);
+	for (const k of APPEAL_KEYS) if (b.appeal?.[k]?.length) add(k, b.appeal[k]);
 	if (b.tags.length) add("tags", b.tags);
 	return t;
 }

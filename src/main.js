@@ -3901,6 +3901,7 @@ function allCommands() {
 		["Pull Reader notes for this book", pullReaderNotesHere, "reader highlights bookmarks audiobook ebook notes sync fetch this book log", true],
 		["Import notes from Reader", importReaderNotes, "reader highlights bookmarks audiobook ebook notes export zip book logs import"],
 		["Fill book genres from subjects", fillBookGenres, "genre genres subjects books open library tags book logs"],
+		["Fill book appeal terms", fillBookAppeal, "appeal pacing pace tone mood writing style characters storyline vibes readers advisory novelist book logs backfill"],
 		["Update log ratings and formats", updateRatingsAndFormats, "rating ratings stars star format audiobook comic book logs convert numbers"],
 		["Open stats", () => pickFolder("stats"), "charts graphs reading year review books read storygraph goodreads ratings genres"],
 		["Choose a cover for this log", chooseLogCover, "cover image poster album art change picture log book movie music game anime podcast"],
@@ -5685,6 +5686,45 @@ async function fillMusicCovers() {
 	scheduleSync();
 	const found = todo.length - missed.length;
 	toast(`Found covers for ${found} of ${todo.length} music log${todo.length === 1 ? "" : "s"}.` + (missed.length ? ` None found for: ${missed.slice(0, 6).join(", ")}${missed.length > 6 ? "…" : ""}` : ""), 10000);
+	folderTouched();
+}
+
+// Every book log with no appeal terms gets them from the Worker's model
+// (src/appealfill.js, worker/appeal.js). A book the model doesn't know stays empty.
+async function fillBookAppeal() {
+	if (onDropbox) return toast("Appeal terms come from the wr1t3r server, which this notebook doesn't use.");
+	const folder = mediaKinds.find((k) => k.kind === "book")?.folder;
+	if (!folder) return toast("Book lookups aren't loaded yet; try again in a moment.");
+	const { appealRequest, withAppeal } = await import("./appealfill.js");
+	const inFolder = (p) => p.toLowerCase().startsWith(folder.toLowerCase().replace(/\/*$/, "/"));
+	const todo = visible().filter((n) => !n.binary && /\.md$/i.test(n.path) && inFolder(n.path))
+		.map((n) => ({ path: n.path, book: appealRequest(n.text || "") })).filter((x) => x.book);
+	if (!todo.length) return toast("Every book log has appeal terms.");
+	if (!navigator.onLine) return toast("Appeal terms need a connection.");
+	if (!confirm(`Look up appeal terms for ${todo.length} book log${todo.length === 1 ? "" : "s"} with none?\n\nPacing, tone, writing style, characters and storyline, picked by a model from a fixed list of readers' advisory terms. A book it doesn't know is left empty. Logs with any of these already filled in are skipped.`)) return;
+	const note = toast(`Appeal terms: 0 of ${todo.length}…`, 30 * 60000);
+	const missed = [];
+	try {
+		for (let i = 0; i < todo.length; i++) {
+			note.set(`Appeal terms: ${i + 1} of ${todo.length}…`);
+			const { path, book } = todo[i];
+			try {
+				const { appeal } = await api.mediaAppeal(book);
+				if (appeal) await dataviewVault.write(path, (t) => withAppeal(t, appeal));
+				else missed.push(book.title);
+			} catch (e) {
+				if (e instanceof AuthError) return signOut(SIGNED_OUT);
+				// No key or AI binding on the Worker: every other book would fail the same way.
+				if (e.status === 501) return toast(e.message, 10000);
+				missed.push(book.title);
+			}
+		}
+	} finally {
+		note.close();
+	}
+	scheduleSync();
+	const found = todo.length - missed.length;
+	toast(`Added appeal terms to ${found} of ${todo.length} book log${todo.length === 1 ? "" : "s"}.` + (missed.length ? ` None for: ${missed.slice(0, 6).join(", ")}${missed.length > 6 ? "…" : ""}` : ""), 10000);
 	folderTouched();
 }
 
