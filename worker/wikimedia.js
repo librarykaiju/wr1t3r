@@ -7,6 +7,8 @@
 // Wikidata's search can't filter by type, so results are kept by their short
 // description ("2010 film by Christopher Nolan", "2017 video game").
 
+import { APPEAL_KEYS } from "./appeal.js";
+
 const WD = "https://www.wikidata.org/w/api.php";
 const WP = "https://en.wikipedia.org/api/rest_v1/page/summary/";
 
@@ -157,7 +159,7 @@ export async function wikiComic(get, ref, cover, today) {
 		fields: {
 			title: e.title, author: named(writers), artist: named(ids(c, "P110")),
 			series, volume: null, format: ["💬Comic"], publisher: named(ids(c, "P123"))[0] || "",
-			subjects: ["Comics & Graphic Novels"], genre: ["comics"], vibesAndThemes: [], shelf: [], rating: [],
+			subjects: ["Comics & Graphic Novels"], genre: ["comics"], ...Object.fromEntries(APPEAL_KEYS.map((k) => [k, []])), shelf: [], rating: [],
 			coverImage: cover ?? e.image, summary: e.summary, sticky: false, publish: false, date: today, eyebrow: null,
 		},
 		year: year(c),

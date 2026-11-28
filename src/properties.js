@@ -203,6 +203,21 @@ export function removeEdit(doc, row) {
 	return { from: row.from, to: Math.min(end.to + 1, doc.length), insert: "" };
 }
 
+// The changes that move a property (all its lines) to just above the one
+// named before, or below the last one when before is null. Nothing else in
+// the frontmatter moves. [] when it's already there.
+export function moveEdit(doc, rows, key, before) {
+	const at = rows.findIndex((r) => r.key === key);
+	const to = before == null ? rows.length : rows.findIndex((r) => r.key === before);
+	if (at < 0 || to < 0 || to === at || to === at + 1) return [];
+	const r = rows[at];
+	const start = doc.line(r.first).from, end = doc.line(r.last).to;
+	const text = doc.sliceString(start, end) + "\n";
+	const pos = to < rows.length ? doc.line(rows[to].first).from : doc.line(rows[rows.length - 1].last).to + 1;
+	// Removing the last line of the frontmatter's rows takes the line break before it instead.
+	return [{ from: start, to: Math.min(end + 1, doc.length), insert: "" }, { from: pos, insert: text }].sort((a, b) => a.from - b.from);
+}
+
 // The change that renames a property.
 export function renameEdit(doc, row, key) {
 	const line = doc.line(row.first);

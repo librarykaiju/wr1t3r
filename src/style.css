@@ -1191,6 +1191,9 @@ main:not(.has-note) #tocBtn { visibility: hidden; }
 	background: none; font: inherit; color: var(--muted); text-align: left; cursor: pointer; overflow: hidden;
 }
 :is(#editor, #refView) button.md-prop-key:hover { background: var(--sel); color: var(--fg); }
+:is(#editor, #refView) .md-prop-dragging { background: var(--sel); color: var(--fg); cursor: grabbing; }
+:is(#editor, #refView) .md-drop-before { box-shadow: 0 -2px 0 var(--accent); }
+:is(#editor, #refView) .md-drop-after { box-shadow: 0 2px 0 var(--accent); }
 :is(#editor, #refView) .md-prop-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(#editor, #refView) .md-prop-icon { flex: none; width: 1.6em; text-align: center; font: 600 0.8em var(--mono); opacity: 0.7; }
 :is(#editor, #refView) .md-prop-mismatch .md-prop-icon { color: var(--bad); opacity: 1; }
