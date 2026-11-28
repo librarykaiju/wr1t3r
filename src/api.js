@@ -205,6 +205,10 @@ export const api = {
 	async mediaNote(kind, ref, cover, today) {
 		return jsonOrThrow(await call("/api/media/note", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, ref, cover, today }) }));
 	},
+	// A book's appeal terms (worker/appeal.js) -> {appeal, model}.
+	async mediaAppeal(book) {
+		return jsonOrThrow(await call("/api/media/appeal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(book) }));
+	},
 	// Highlights and bookmarks from Reader, through the Worker (worker/readernotes.js) -> {reader, books}.
 	async readerNotes() {
 		return jsonOrThrow(await call("/api/reader/notes"));

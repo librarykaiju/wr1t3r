@@ -33,7 +33,7 @@ const FICTION = [
 ];
 const NONFICTION = [
 	["Memoir", /memoir|autobiograph/],
-	["Biography", /biograph/],
+	["Biography", /(?<!auto)biograph/],
 	["True Crime", /true crime|murder.*case studies|criminal investigation|serial murder/],
 	["History", /^history\b|\bhistory\b(?!.*fiction)|historiography/],
 	["Science", /\bscience\b|physics|biology|astronomy|chemistry|evolution|neuroscience|mathematics|cosmology/],
@@ -65,20 +65,33 @@ const IS_NONFICTION = /nonfiction|non-fiction|biography|memoir|autobiograph|essa
 // Subjects that are about the record, not the book.
 export const JUNK_SUBJECT = /^(accessible book|protected daisy|in library|lending library|large type books|open library staff picks|overdrive|internet archive wishlist|reading level-.*|long now manual for civilization|new york times.*|fiction|general|nonfiction|non-fiction|literature|english literature|american literature|translations.*|textbooks)$/i;
 
-// Genre labels for a list of subjects, at most max of them.
+// Bookstore categories that name two genres at once (Audible's "Science
+// Fiction & Fantasy", Apple's "Sci-Fi & Fantasy", "Mysteries & Thrillers")
+// and say nothing about which one a book is. They're left out when the other
+// subjects name a genre, as Reader does; with nothing else, they're used.
+const BROAD = /^(science fiction (&|and) fantasy|sci-fi (&|and) fantasy|mystery,? thriller (&|and) suspense|mysteries (&|and) thrillers)$/;
+
+// Genre labels for a list of subjects, at most max of them: the ones the
+// most subjects point to first, then in the order of the lists above (so
+// a book with five Fantasy headings and one Humor one leads with Fantasy).
 export function genresFromSubjects(subjects, max = 5) {
 	const subs = [];
 	for (const s of subjects || []) {
 		// "nyt:hardcover-fiction=2021-05-02" and other tag-style subjects.
 		if (/^[a-z_]+:/i.test(s)) continue;
+		// A Lazy Classification class ("500 Natural Science") names a shelf, not a genre.
+		if (/^\d00s?\b/.test(String(s).trim())) continue;
 		const t = String(s).toLowerCase().replace(/\s+/g, " ").trim();
 		if (t && !JUNK_SUBJECT.test(t)) subs.push(t);
 	}
 	const raw = (subjects || []).map((s) => String(s).toLowerCase());
-	const fiction = subs.some((s) => IS_FICTION.test(s)) || raw.includes("fiction");
-	const nonfiction = !fiction || subs.filter((s) => IS_NONFICTION.test(s)).length > subs.filter((s) => IS_FICTION.test(s)).length;
-	const rules = [...(fiction ? FICTION : []), ...(nonfiction ? NONFICTION : []), ...ANY];
-	const out = [];
-	for (const [label, re] of rules) if (subs.some((s) => re.test(s))) out.push(label);
-	return out.slice(0, max);
+	const ranked = (list) => {
+		const fiction = list.some((s) => IS_FICTION.test(s)) || raw.includes("fiction");
+		const nonfiction = !fiction || list.filter((s) => IS_NONFICTION.test(s)).length > list.filter((s) => IS_FICTION.test(s)).length;
+		const rules = [...(fiction ? FICTION : []), ...(nonfiction ? NONFICTION : []), ...ANY];
+		return rules.map(([label, re], i) => ({ label, i, n: list.filter((s) => re.test(s)).length }))
+			.filter((r) => r.n).sort((a, b) => b.n - a.n || a.i - b.i).map((r) => r.label);
+	};
+	const fine = ranked(subs.filter((s) => !BROAD.test(s)));
+	return (fine.length ? fine : ranked(subs)).slice(0, max);
 }

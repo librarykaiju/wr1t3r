@@ -47,3 +47,17 @@ test("nothing that names a genre, nothing made up", () => {
 test("at most five", () => {
 	assert.equal(genresFromSubjects(["Fantasy fiction", "Science fiction", "Horror tales", "Love stories", "Detective and mystery stories", "Humorous stories", "Poetry"]).length, 5);
 });
+
+test("the genres most subjects point to come first", () => {
+	assert.deepEqual(genresFromSubjects(["Humorous stories", "Fantasy fiction", "Magic -- Fiction", "Wizards -- Fiction", "Fiction, fantasy, epic"]), ["Fantasy", "Humor"]);
+});
+
+test("a bookstore's two-genre category only when nothing finer says which", () => {
+	assert.deepEqual(genresFromSubjects(["Science Fiction & Fantasy", "Fantasy", "Epic"]), ["Fantasy"]);
+	assert.deepEqual(genresFromSubjects(["Sci-Fi & Fantasy"]), ["Fantasy", "Science Fiction"]);
+	assert.deepEqual(genresFromSubjects(["Mysteries & Thrillers", "Fiction, thrillers, psychological"]), ["Thriller"]);
+});
+
+test("a Lazy Classification shelf isn't a genre", () => {
+	assert.deepEqual(genresFromSubjects(["900 World & History", "Biography & Autobiography / Personal Memoirs"]), ["Memoir", "Biography"]);
+});

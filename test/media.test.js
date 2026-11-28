@@ -190,12 +190,13 @@ test("a movie: search, then its note with director first", async () => {
 	} finally { web.restore(); }
 });
 
-test("a book: covers from Google and Open Library, summary, tags from Claude", async () => {
+test("a book: covers from Google and Open Library, summary, subjects and appeal terms from Claude", async () => {
 	const web = fakeWeb([
 		[host("www.googleapis.com"), { items: [{ volumeInfo: { imageLinks: { thumbnail: "http://books.google.com/c?id=1&zoom=1" }, description: "From Google." } }] }],
 		[host("openlibrary.org", "/works/OL1W/editions.json"), { entries: [{ covers: [7] }, { covers: [7] }, { covers: [-1] }] }],
 		[host("openlibrary.org", "/works/OL1W.json"), { description: { value: "A monk and a robot." }, subjects: ["Robots, Tea", "robots", "Fiction, science fiction, general"] }],
-		[host("api.anthropic.com"), { content: [{ text: '{"subjects": ["Robots -- Fiction"], "vibesAndThemes": ["Cozy"]}' }] }],
+		[(u, init) => u.hostname === "api.anthropic.com" && String(init.body).includes("output_config"), { stop_reason: "end_turn", content: [{ type: "thinking", thinking: "" }, { type: "text", text: JSON.stringify({ known: true, pacing: ["Unhurried"], tone: ["Hopeful", "Cozy"], writingStyle: [], characters: ["Likeable"], storyline: ["Character-driven"] }) }] }],
+		[host("api.anthropic.com"), { content: [{ text: '{"subjects": ["Robots -- Fiction"]}' }] }],
 	]);
 	try {
 		const e = { WR1T3R_TOKEN: "t", ANTHROPIC_API_KEY: "sk", GOOGLE_BOOKS_API_KEY: "gk" };
@@ -209,7 +210,18 @@ test("a book: covers from Google and Open Library, summary, tags from Claude", a
 		const n = await (await post(e, "/api/media/note", { kind: "book", ref, cover: "https://covers.openlibrary.org/b/id/5-M.jpg", today: "2026-09-29" })).json();
 		assert.equal(n.fields.summary, "A monk and a robot.");
 		assert.deepEqual(n.fields.subjects, ["Robots -- Fiction"]);
-		assert.deepEqual(n.fields.vibesAndThemes, ["Cozy"]);
+		assert.deepEqual(n.fields.pacing, ["Unhurried"]);
+		assert.deepEqual(n.fields.tone, ["Hopeful"], "only the list's own terms");
+		assert.deepEqual(n.fields.writingStyle, []);
+		assert.deepEqual(n.fields.characters, ["Likeable"]);
+		assert.deepEqual(n.fields.storyline, ["Character-driven"]);
+		assert.equal("vibesAndThemes" in n.fields, false);
+		const asked = JSON.parse(web.seen.find((s) => String(s.init.body).includes("output_config")).init.body);
+		assert.equal(asked.model, "claude-opus-5-5");
+		assert.equal(asked.output_config.effort, "low");
+		assert.equal(asked.output_config.format.type, "json_schema");
+		assert.match(asked.messages[0].content, /Title: A Psalm for the Wild-Built\nAuthor: Becky Chambers\nGenres: Science Fiction/);
+		assert.match(asked.messages[0].content, /<summary>\nA monk and a robot\.\n<\/summary>/);
 		assert.deepEqual(n.fields.genre, ["Science Fiction"]);
 		assert.equal(n.fields.coverImage, "https://covers.openlibrary.org/b/id/5-M.jpg");
 		assert.equal(n.year, "2021");
@@ -222,6 +234,7 @@ test("a book: covers from Google and Open Library, summary, tags from Claude", a
 		const noKey = await (await post({ WR1T3R_TOKEN: "t" }, "/api/media/note", { kind: "book", ref, cover: "javascript:alert(1)" })).json();
 		assert.deepEqual(noKey.fields.subjects, ["Robots", "Tea", "science fiction"], "Open Library's subjects without Claude, less \"Fiction\" and \"general\"");
 		assert.deepEqual(noKey.fields.genre, ["Science Fiction"], "genres without Claude too");
+		assert.deepEqual(noKey.fields.tone, [], "no model, no appeal terms");
 		assert.equal(noKey.fields.coverImage, "", "only https covers");
 	} finally { web.restore(); }
 });
@@ -231,7 +244,7 @@ test("book search: Apple Books fills in what Open Library lacks, title or title 
 		[host("openlibrary.org", "/search.json"), (u) => u],
 		[host("itunes.apple.com", "/search"), { results: [
 			{ trackName: "Calamity", artistName: "Brandon Sanderson", releaseDate: "2016-02-16T08:00:00Z", artworkUrl100: "https://is1.mzstatic.com/a/100x100bb.jpg" },
-			{ trackName: "The Calamities", artistName: "Chuck Wendig", releaseDate: "2026-07-21T07:00:00Z", artworkUrl100: "https://is1.mzstatic.com/b/100x100bb.jpg", description: "<p>A demonic <b>epic</b>.</p>" },
+			{ trackName: "The Calamities", artistName: "Chuck Wendig", releaseDate: "2026-07-21T07:00:00Z", artworkUrl100: "https://is1.mzstatic.com/b/100x100bb.jpg", description: "<p>A demonic <b>epic</b>.</p>", genres: ["Sci-Fi & Fantasy", "Books", "Fantasy", "Epic"] },
 		] }],
 	]);
 	// Open Library has Sanderson's Calamity (the Apple copy is dropped) but not Wendig's book.
@@ -267,6 +280,7 @@ test("book search: Apple Books fills in what Open Library lacks, title or title 
 		assert.equal(n.fields.title, "The Calamities");
 		assert.deepEqual(n.fields.author, ["Chuck Wendig"]);
 		assert.equal(n.fields.summary, "A demonic epic.");
+		assert.deepEqual(n.fields.genre, ["Fantasy"], "genres from Apple's categories, the broad one left out");
 		assert.equal(n.year, "2026");
 		assert.ok(!web.seen.some((s) => /\/works\//.test(s.url)), "no Open Library work to look up");
 		assert.equal((await post(e, "/api/media/note", { kind: "book", ref: { workKey: "../x", title: "X" } })).status, 400, "work keys are still checked");

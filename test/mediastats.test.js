@@ -83,9 +83,17 @@ test("stats for a year and for all time", () => {
 	const all = stats(logs, "book", "all");
 	assert.equal(all.done, 3);
 	assert.deepEqual(all.timeline.map((t) => [t.label, t.count]), [["2025", 1], ["2026", 2]]);
-	assert.ok(!all.fields.some((f) => f.key === "vibesAndThemes"), "a field nobody filled in is left out");
-	const moods = stats([readLog("a.md", "---\nauthor: X\nvibesAndThemes:\n  - Fast-paced\n  - Cozy\n---\n")], "book").fields;
-	assert.deepEqual(moods.filter((f) => f.key === "vibesAndThemes").map((f) => [f.label, f.top[0].value]), [["Moods", "Cozy"], ["Pace", "Fast-paced"]]);
+	assert.ok(!all.fields.some((f) => f.label === "Tone"), "a field nobody filled in is left out");
+	const moods = stats([readLog("a.md", "---\nauthor: X\nvibesAndThemes:\n  - Fast-paced\n  - Cozy\n  - Plot-driven\n---\n")], "book").fields;
+	assert.deepEqual(moods.filter((f) => ["Tone", "Pace", "Storyline"].includes(f.label)).map((f) => [f.label, f.top[0].value]), [["Tone", "Cozy"], ["Pace", "Fast-paced"], ["Storyline", "Plot-driven"]], "older vibes count toward their factor");
+	const both = stats([
+		readLog("a.md", "---\nauthor: X\nvibesAndThemes:\n  - Slow-paced\n  - Dark\n---\n"),
+		readLog("b.md", "---\nauthor: Y\npacing:\n  - Leisurely\ntone:\n  - Dark\n  - Wry\nwritingStyle:\n  - Spare\n---\n"),
+	], "book").fields;
+	const top = (label) => both.find((f) => f.label === label)?.top.map((t) => [t.value, t.count]);
+	assert.deepEqual(top("Pace"), [["Leisurely", 2]], "StoryGraph's slow pace is Leisurely");
+	assert.deepEqual(top("Tone"), [["Dark", 2], ["Wry", 1]]);
+	assert.deepEqual(top("Writing style"), [["Spare", 1]]);
 });
 
 test("a stats tile's numbers at a glance", () => {

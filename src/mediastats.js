@@ -12,17 +12,34 @@
 import { parseFrontmatter } from "./dvpage.js";
 import { setProperty } from "./bases.js";
 
-// StoryGraph-style pace, kept apart from the other moods: "Fast-paced".
+// Older book logs kept moods, pace and plot or character all in one list,
+// vibesAndThemes ("Cozy", "Fast-paced", "Plot-driven"). Newer ones have a
+// property per appeal factor (worker/appeal.js); the old list's values count
+// toward the factor they belong to, StoryGraph's slow and medium pace in the
+// newer words.
 const PACE = /paced$/i;
+const DRIVEN = /^(plot|character)-driven$/i;
+const OLD_PACE = { "slow-paced": "Leisurely", "medium-paced": "Steady" };
+const oldVibes = (keep, map = (v) => v) => ["vibesAndThemes", keep, map];
 
 // What each kind of log shows, beyond the counts and ratings. fields: the
-// properties to rank, with the heading to show them under. amount: a number
+// properties to rank, with the heading to show them under (a list of them
+// counts together; one given as [key, keep, map] keeps only the values keep
+// passes, spelled as map gives them). amount: a number
 // property added up per month (pages read).
 export const STAT_KINDS = {
 	book: {
 		noun: ["book", "books"], done: "Read", current: "Reading", planned: "To read",
 		amount: { key: "pages", noun: "pages" },
-		fields: [["genre", "Genres"], ["vibesAndThemes", "Moods", (v) => !PACE.test(v)], ["vibesAndThemes", "Pace", (v) => PACE.test(v)], ["format", "Format"], ["author", "Authors"], ["subjects", "Subjects"]],
+		fields: [
+			["genre", "Genres"],
+			[["tone", oldVibes((v) => !PACE.test(v) && !DRIVEN.test(v))], "Tone"],
+			[["pacing", oldVibes((v) => PACE.test(v), (v) => OLD_PACE[v.toLowerCase()] || v)], "Pace"],
+			["writingStyle", "Writing style"],
+			["characters", "Characters"],
+			[["storyline", oldVibes((v) => DRIVEN.test(v))], "Storyline"],
+			["format", "Format"], ["author", "Authors"], ["subjects", "Subjects"],
+		],
 	},
 	movie: {
 		noun: ["title", "titles"], done: "Watched", current: "Watching", planned: "To watch",
@@ -155,8 +172,10 @@ export function stats(logs, kind, year = "all") {
 	const rated = done.filter((l) => l.rating != null);
 	const ratings = [1, 2, 3, 4, 5].map((stars) => ({ stars, count: rated.filter((l) => Math.ceil(l.rating) === stars).length }));
 
-	const fields = k.fields.map(([key, label, keep = () => true]) => {
-		const vals = (l) => valuesOf(l.props[key]).filter(keep);
+	const fields = k.fields.map(([spec, label, keep = () => true]) => {
+		const parts = (Array.isArray(spec) ? spec : [spec]).map((p) => (Array.isArray(p) ? p : [p, keep]));
+		const key = parts[0][0];
+		const vals = (l) => parts.flatMap(([k2, ok = () => true, map = (v) => v]) => valuesOf(l.props[k2]).filter(ok).map(map));
 		const counts = new Map();
 		for (const l of done) for (const v of new Set(vals(l).map((x) => x.toLowerCase()))) counts.set(v, (counts.get(v) || 0) + 1);
 		// Show each value the way it's first written.
