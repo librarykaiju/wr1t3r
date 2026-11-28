@@ -61,6 +61,12 @@ test("POST /api/media/appeal asks Claude, and a book it doesn't know gets nothin
 	try {
 		assert.equal((await post(e, { title: "X" })).status, 502);
 	} finally { web.restore(); }
+	web = fakeClaude({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, 401);
+	try {
+		const r = await post(e, { title: "X" });
+		assert.equal(r.status, 503, "a refused key stops the fill command");
+		assert.match((await r.json()).error, /ANTHROPIC_API_KEY was refused \(401: invalid x-api-key\).*wrangler secret put/);
+	} finally { web.restore(); }
 });
 
 test("Workers AI when there's no Anthropic key", async () => {

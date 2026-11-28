@@ -119,6 +119,9 @@ async function claudeJSON(env, user, fetchFn) {
 		throw new HttpError(502, `Couldn't reach the Anthropic API: ${err?.message || err}`);
 	}
 	const data = await res.json().catch(() => ({}));
+	// A refused key fails every book the same way, so it gets its own status
+	// (503) and the fill command stops at the first one.
+	if (res.status === 401 || res.status === 403) throw new HttpError(503, `The Worker's ANTHROPIC_API_KEY was refused (${res.status}: ${data.error?.message || "no details"}). Set a new key with: npx wrangler secret put ANTHROPIC_API_KEY`);
 	if (!res.ok) throw new HttpError(502, `The Anthropic API answered ${res.status}: ${data.error?.message || "no details"}`);
 	if (data.stop_reason === "refusal") throw new HttpError(502, "The model declined to answer.");
 	if (data.stop_reason === "max_tokens") throw new HttpError(502, "The model's answer was cut off.");

@@ -43,6 +43,7 @@
 // With no Worker (a Dropbox device), the page runs this same code itself
 // (src/mediahere.js) with no keys, so it only calls services that allow it.
 
+import { decodeEntities } from "../src/entities.js";
 import { HttpError } from "./util.js";
 import { genresFromSubjects, JUNK_SUBJECT } from "./genres.js";
 import { appealTerms, appealReady, APPEAL_KEYS } from "./appeal.js";
@@ -266,7 +267,9 @@ export const appleBookSearch = (q) => forgiving(q, appleBooks);
 
 async function appleBooks(v) {
 	const data = await getJSON("https://itunes.apple.com/search?" + new URLSearchParams({ term: v, media: "ebook", entity: "ebook", limit: "10" }));
-	return (data.results || []).filter((b) => b.trackName).map((b) => {
+	return (data.results || []).filter((b) => b.trackName).map((raw) => {
+		// Apple sends titles and names with HTML codes ("A Winter&#39;s Promise").
+		const b = { ...raw, trackName: decodeEntities(raw.trackName), artistName: decodeEntities(raw.artistName || ""), genres: (raw.genres || []).map(decodeEntities) };
 		const year = /^\d{4}/.exec(b.releaseDate || "")?.[0] || "";
 		return {
 			title: b.trackName,
@@ -280,7 +283,7 @@ async function appleBooks(v) {
 async function googleSearch(env, v) {
 	if (!env.GOOGLE_BOOKS_API_KEY) return [];
 	return ((await googleQuery(env, v, 10)).items || []).map((i) => i.volumeInfo || {}).filter((b) => b.title).map((b) => {
-		const title = b.subtitle && !/^a novel$/i.test(b.subtitle) ? `${b.title}: ${b.subtitle}` : b.title;
+		const title = decodeEntities(b.subtitle && !/^a novel$/i.test(b.subtitle) ? `${b.title}: ${b.subtitle}` : b.title);
 		const year = /^\d{4}/.exec(b.publishedDate || "")?.[0] || "";
 		const thumb = httpsUrl((b.imageLinks?.thumbnail || b.imageLinks?.smallThumbnail || "").replace(/^http:/, "https:"));
 		return {
@@ -381,10 +384,10 @@ function bookRef(ref) {
 		workKey,
 		coverUrl: httpsUrl(ref.coverUrl),
 		summary: str(ref.summary, 5000),
-		title: str(ref.title),
-		authors: Array.isArray(ref.authors) ? ref.authors.slice(0, 10).map((a) => str(a, 200)) : [],
+		title: decodeEntities(str(ref.title)),
+		authors: Array.isArray(ref.authors) ? ref.authors.slice(0, 10).map((a) => decodeEntities(str(a, 200))) : [],
 		coverId: Number.isInteger(ref.coverId) && ref.coverId > 0 ? ref.coverId : null,
-		subjects: Array.isArray(ref.subjects) ? ref.subjects.slice(0, 20).map((s) => str(s, 120)).filter(Boolean) : [],
+		subjects: Array.isArray(ref.subjects) ? ref.subjects.slice(0, 20).map((s) => decodeEntities(str(s, 120))).filter(Boolean) : [],
 		pages: Number.isInteger(ref.pages) && ref.pages > 0 && ref.pages < 100000 ? ref.pages : null,
 	};
 }
@@ -569,8 +572,7 @@ const creditsFor = (credits, role) =>
 
 export function plainText(html) {
 	if (!html) return "";
-	return html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").replace(/ ([.,;:!?])/g, "$1").trim();
+	return decodeEntities(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").replace(/ ([.,;:!?])/g, "$1").trim();
 }
 
 // ---- podcasts (iTunes) -------------------------------------------------------------------
