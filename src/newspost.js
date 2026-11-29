@@ -9,12 +9,17 @@
 // o: outlet, d: published, as ms }], m: the model that wrote it }.
 //
 // The post: the note's properties (the journal template's, or a new note's),
-// a "# headline", the brief in a summary callout, an empty paragraph for the
+// the news-commentary tag, a "# headline", the brief in a summary callout, an empty paragraph for the
 // commentary, and a Sources callout listing every article it came from.
 // src/main.js (newsFromHash) makes it in journal/, as a draft (publish:
 // false unless the template says otherwise).
 
 import { decodePayload } from "./clippayload.js";
+import { parseFrontmatter } from "./dvpage.js";
+import { setProperty } from "./bases.js";
+
+// Every news post gets this tag, beside any the template gives it.
+export const NEWS_TAG = "news-commentary";
 
 export const NEWS_PARTS = [["who", "Who"], ["what", "What"], ["when", "When"], ["where", "Where"], ["why", "Why"], ["how", "How"]];
 
@@ -74,8 +79,13 @@ export function commentaryAt(text) {
 	return at < 0 ? text.length : at + 1;
 }
 
-// The whole note: frontmatter (a "---" block, or "") then the body.
+// The whole note: frontmatter (a "---" block, or "") with NEWS_TAG added to
+// its tags, then the body.
 export function newsNote(news, frontmatter) {
-	const fm = String(frontmatter || "").match(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/)?.[0] || "";
-	return (fm ? fm.replace(/\r?\n?$/, "\n") + "\n" : "") + newsBody(news);
+	let fm = String(frontmatter || "").match(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/)?.[0] || "";
+	const had = parseFrontmatter(fm).tags;
+	const tags = (Array.isArray(had) ? had : String(had ?? "").split(/[,\s]+/)).map((t) => String(t ?? "").trim().replace(/^#/, "")).filter(Boolean);
+	if (!tags.some((t) => t.toLowerCase() === NEWS_TAG)) tags.push(NEWS_TAG);
+	fm = setProperty(fm, "tags", tags);
+	return fm.replace(/\r?\n?$/, "\n") + "\n" + newsBody(news);
 }

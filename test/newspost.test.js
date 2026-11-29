@@ -73,9 +73,17 @@ test("with no answers the summary callout is left out", () => {
 test("the frontmatter goes first; a template's body doesn't come along", () => {
 	const news = { headline: "H", parts: { what: "W" }, sources: [{ title: "T", url: "https://a.example/", outlet: "", at: null }] };
 	const note = newsNote(news, "---\ntitle: \"H\"\npublish: false\n---\n# <% tp.file.title %>\nPrompt text\n");
-	assert.ok(note.startsWith("---\ntitle: \"H\"\npublish: false\n---\n\n# H\n"));
+	assert.ok(note.startsWith("---\ntitle: \"H\"\npublish: false\ntags:\n  - news-commentary\n---\n\n# H\n"), note);
 	assert.ok(!note.includes("Prompt text"));
-	assert.ok(newsNote(news, "").startsWith("# H\n"));
+	assert.ok(newsNote(news, "").startsWith("---\ntags:\n  - news-commentary\n---\n\n# H\n"));
+});
+
+test("the news-commentary tag joins the template's tags, once", () => {
+	const news = { headline: "H", parts: {}, sources: [{ title: "T", url: "https://a.example/", outlet: "", at: null }] };
+	const fm = (n) => n.slice(0, n.indexOf("\n---\n") + 5);
+	assert.equal(fm(newsNote(news, "---\ntags:\n  - journal\n---\n")), "---\ntags:\n  - journal\n  - news-commentary\n---\n");
+	assert.equal(fm(newsNote(news, "---\ntags: [journal, news-commentary]\n---\n")).match(/news-commentary/g).length, 1);
+	assert.match(fm(newsNote(news, "---\ntitle: x\ntags:\nstatus: seed\n---\n")), /tags:\n  - news-commentary\nstatus: seed/);
 });
 
 test("a headline as a file name", () => {
