@@ -55,9 +55,9 @@ export function bookmarklet(origin) {
 	return "javascript:" + encodeURIComponent(code.replace(/\n\s*/g, " ")).replace(/'/g, "%27");
 }
 
-// { url, html, selection } from a #clip-page= payload; throws if it's damaged.
-export async function readPayload(payload) {
-	let data;
+// The JSON in a payload of the form above (the clip bookmarklet's, and
+// Reader's Send to wr1t3r, src/newspost.js); throws if it's damaged.
+export async function decodePayload(payload) {
 	try {
 		const kind = payload[0];
 		if (kind !== "z" && kind !== "j") throw 0;
@@ -65,10 +65,15 @@ export async function readPayload(payload) {
 		const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
 		let bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
 		if (kind === "z") bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
-		data = JSON.parse(new TextDecoder().decode(bytes));
+		return JSON.parse(new TextDecoder().decode(bytes));
 	} catch {
 		throw new Error("the link is damaged or cut short");
 	}
+}
+
+// { url, html, selection } from a #clip-page= payload; throws if it's damaged.
+export async function readPayload(payload) {
+	const data = await decodePayload(payload);
 	if (typeof data?.u !== "string" || typeof data?.h !== "string" || !/^https?:\/\//i.test(data.u)) throw new Error("that link isn't a wr1t3r clip");
 	return { url: data.u, html: data.h, selection: !!data.s };
 }
