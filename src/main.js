@@ -5696,6 +5696,44 @@ async function clipCarried(payload) {
 	}
 }
 
+// Reader's Send to wr1t3r opens wr1t3r at #news=<payload>: a story's who,
+// what, when, where, why and how from Reader's AI, and its sources, made a
+// draft journal post (src/newspost.js). Like a clip, anyone can make such a
+// link, so it's only made once you say so.
+function newsFromHash() {
+	const m = location.hash.match(/^#news=(.+)$/);
+	if (!m) return false;
+	history.replaceState(null, "", location.pathname);
+	newsPost(m[1]);
+	return true;
+}
+
+async function newsPost(payload) {
+	try {
+		const np = await import("./newspost.js");
+		const news = await np.readNews(payload);
+		const outlets = [...new Set(news.sources.map((s) => s.outlet).filter(Boolean))];
+		const paths = visible().map((n) => n.path);
+		const tmpl = findTemplate(paths, JOURNAL_TEMPLATE);
+		const folder = (tmpl ? tmpl.root : commonFolder(visible())) + "journal/";
+		if (!confirm(`Make a journal post in ${folderLabel(folder)} about “${news.headline}”${outlets.length ? ` (from ${outlets.join(", ")})` : ""}?`)) return;
+		const date = new Date();
+		const title = news.headline.replaceAll('"', "'");
+		const fm = tmpl ? renderTemplate(notes.get(tmpl.path).text, { title, date }).text : newNoteFrontmatter(title, date.toLocaleDateString("en-CA"));
+		const path = await addNote(folder, np.newsFileName(news.headline), np.newsNote(news, fm));
+		toast(`Made “${name(path)}”. Your commentary goes between the summary and the sources.`, 6000);
+		showAdded(folder, path);
+		// The cursor where the commentary goes.
+		if (editor.path === path && !editor.view.state.readOnly) {
+			editor.view.dispatch({ selection: { anchor: Math.min(np.commentaryAt(editor.text()), editor.view.state.doc.length) }, scrollIntoView: true });
+			editor.view.focus();
+		}
+		scheduleSync();
+	} catch (e) {
+		toast("Couldn't make that post: " + e.message, 8000);
+	}
+}
+
 async function saveClip(c) {
 	const { noteName } = await import("./convert-text.js");
 	const path = await addNote(ownFolder("clippings"), noteName(c.title), c.text);
@@ -8282,7 +8320,7 @@ async function start() {
 		openNote(path);
 	});
 	window.addEventListener("hashchange", () => {
-		if (clipFromHash() || followFromHash()) return;
+		if (clipFromHash() || newsFromHash() || followFromHash()) return;
 		const p = decodeURIComponent(location.hash.slice(1));
 		if (p && p !== activeTab()) openNote(p);
 	});
@@ -8310,7 +8348,7 @@ async function start() {
 	// Neighbors' morning and evening read, for a wr1t3r left open across one.
 	setInterval(() => document.visibilityState === "visible" && maybeRefreshNeighbors(), 15 * 60000);
 
-	if (!clipFromHash() && !followFromHash()) openNote(decodeURIComponent(location.hash.slice(1)) || tabs.find(tabOpen) || null);
+	if (!clipFromHash() && !newsFromHash() && !followFromHash()) openNote(decodeURIComponent(location.hash.slice(1)) || tabs.find(tabOpen) || null);
 	if (ref.on) showRef(true);
 	renderStatus();
 	runSync();
