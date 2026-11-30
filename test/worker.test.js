@@ -185,3 +185,25 @@ test("POST /api/capture also takes CAPTURE_TOKEN, which opens nothing else", asy
 	const health = await worker.fetch(new Request("https://w/api/health", { method: "POST", body: "{}", headers: { Authorization: "Bearer c" } }), e);
 	assert.equal(health.status, 401);
 });
+
+test("PUT /api/file also takes ARTICLES_TOKEN, only to make a new note in docs/articles/", async () => {
+	const e = { WR1T3R_TOKEN: "t", ARTICLES_TOKEN: "a", VAULT: fakeBucket({ "docs/articles/old.md": "old", "content/a.md": "A" }) };
+	const put = (path, headers = { "If-None-Match": "*" }, token = "a") =>
+		worker.fetch(new Request("https://w/api/file?path=" + encodeURIComponent(path), { method: "PUT", body: "# Hi", headers: { Authorization: "Bearer " + token, ...headers } }), e);
+	const r = await put("docs/articles/2026-11-30 A story.md");
+	assert.equal(r.status, 200);
+	assert.equal(new TextDecoder().decode(e.VAULT.map.get("docs/articles/2026-11-30 A story.md").body), "# Hi");
+	// (A create over an existing note is a 412 from the store itself; test/storage.test.js.)
+	assert.equal((await put("docs/articles/old.md", { "If-Match": "e-docs/articles/old.md" })).status, 401, "no replacing");
+	assert.equal((await put("content/b.md")).status, 401, "nowhere else");
+	assert.equal((await put("docs/articles/../x.md")).status, 401);
+	assert.equal((await put("docs/articlesX/x.md")).status, 401);
+	const del = await worker.fetch(new Request("https://w/api/file?path=docs%2Farticles%2Fold.md", { method: "DELETE", headers: { Authorization: "Bearer a", "If-Match": "e-docs/articles/old.md" } }), e);
+	assert.equal(del.status, 401, "no deleting");
+	const files = await worker.fetch(new Request("https://w/api/files", { headers: { Authorization: "Bearer a" } }), e);
+	assert.equal(files.status, 401, "no listing");
+	assert.equal((await put("docs/articles/n.md", undefined, "t")).status, 200, "WR1T3R_TOKEN still works");
+	const moved = { ...e, ARTICLES_FOLDER: "Reading/Saved" };
+	const r2 = await worker.fetch(new Request("https://w/api/file?path=" + encodeURIComponent("Reading/Saved/x.md"), { method: "PUT", body: "x", headers: { Authorization: "Bearer a", "If-None-Match": "*" } }), moved);
+	assert.equal(r2.status, 200, "ARTICLES_FOLDER moves it");
+});
