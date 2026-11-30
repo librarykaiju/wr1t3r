@@ -19,6 +19,9 @@ VAULT_PREFIX = ""
 # Site templates, and the site's not-found page; wr1t3r never lists, reads or
 # writes them.
 EXCLUDE = "_includes/,content/404.md"
+# Where Reader's saved articles go (ARTICLES_TOKEN opens only this folder);
+# the same as Reader's ARTICLES_FOLDER.
+ARTICLES_FOLDER = "content/docs/articles"
 # The whole bucket is copied hourly into this folder at the top of Google
 # Drive (worker/backup.js); remove the line to stop. Uses the Google sign-in
 # below, which needs the Drive scope.
