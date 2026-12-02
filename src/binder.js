@@ -14,6 +14,18 @@ export const BINDER = "_Binder.md";
 export const BINDER_INTRO = "%% The order of this folder in wr1t3r (storyboard, outliner, compile). Reorder the list to reorder the folder. %%";
 
 export const binderPath = (folder) => folder + BINDER;
+
+// A new folder's path ("a/b/") from what was typed under base, or null when
+// it isn't usable. The vault keeps only files, so a new folder is made with
+// its _Binder.md in it, which the notes list never shows.
+export function newFolderPath(base, input) {
+	const rel = String(input || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+	if (!rel || rel.length > 900) return null;
+	const segs = rel.split("/").map((x) => x.trim());
+	if (segs.some((x) => !x || x === ".." || x.startsWith(".") || x.includes("\0"))) return null;
+	return base + segs.join("/") + "/";
+}
+export const emptyBinder = () => BINDER_INTRO + "\n";
 export const isBinder = (path) => /(^|\/)_binder\.md$/i.test(path);
 
 const baseName = (p) => p.slice(p.lastIndexOf("/") + 1);

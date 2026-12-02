@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readBinder, binderOrder, writeBinder, renameFolderEntry, childrenOf, cardInfo, plainText, isBinder, BINDER_INTRO } from "../src/binder.js";
+import { readBinder, binderOrder, writeBinder, renameFolderEntry, childrenOf, cardInfo, plainText, isBinder, BINDER_INTRO, newFolderPath, emptyBinder } from "../src/binder.js";
 import { reorder } from "../src/drag.js";
 
 const F = "content/Novel/";
@@ -73,4 +73,19 @@ test("a card: h1 title, synopsis property or the start of the text, label, statu
 
 test("plain text drops headings, tables, images and marks", () => {
 	assert.equal(plainText("# H\n\n> [!note] Tip\n> said\n\n- [ ] task one\n\n| a | b |\n|---|---|\n\n![[pic.png]] ==bright== `code`"), "Tip said task one bright code");
+});
+
+test("newFolderPath: a typed folder under the notes' folder", () => {
+	assert.equal(newFolderPath("content/", "Recipes"), "content/Recipes/");
+	assert.equal(newFolderPath("", " Recipes / Italian/ "), "Recipes/Italian/");
+	assert.equal(newFolderPath("", "/Recipes/"), "Recipes/");
+	assert.equal(newFolderPath("", "a\\b"), "a/b/");
+	for (const bad of ["", "  ", "/", "a//b", "../x", ".hidden", "a/.git"]) assert.equal(newFolderPath("", bad), null, bad);
+});
+
+test("an empty folder's binder lists nothing, so the folder shows as it is", () => {
+	const ps = ["Recipes/_Binder.md"];
+	assert.ok(isBinder(ps[0]));
+	assert.deepEqual(readBinder(emptyBinder()).entries, []);
+	assert.deepEqual(binderOrder("Recipes/", [...ps, "Recipes/Pasta.md"], emptyBinder()).map((x) => x.path), ["Recipes/Pasta.md"]);
 });
