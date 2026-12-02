@@ -627,6 +627,7 @@ main:not(.has-note) #toolbar, main.has-folder #toolbar, #app.no-toolbar #toolbar
 #tabs .other .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 2px 6px 10px; font-size: 14px; text-align: left; }
 #tabs .other .x { flex: none; padding: 4px 8px; color: var(--muted); font-size: 16px; line-height: 1; border-radius: 6px; }
 #tabs .other .x:hover { background: var(--sel); color: var(--fg); }
+#closeTabBtn { display: none; font-size: 22px; line-height: 1; padding: 2px 8px; }
 /* Phones: only the current tab shows; the count opens a list of the others. */
 #tabPickWrap { position: relative; flex: none; display: none; place-items: center; min-width: 30px; height: 30px; padding: 0 6px; border: 1.5px solid var(--muted); border-radius: 7px; color: var(--muted); font: 600 13px var(--sans); }
 #tabPick { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
@@ -635,6 +636,8 @@ main:not(.has-note) #toolbar, main.has-folder #toolbar, #app.no-toolbar #toolbar
 	   and renaming, bookmarking and closing are in the ⌘ commands. */
 	#tabs { display: none !important; }
 	#tabPickWrap:not([hidden]) { display: grid; }
+	/* Closes the note or folder that's open, in place of the tab's ×. */
+	main:is(.has-note, .has-folder) #closeTabBtn { display: inline-flex; }
 }
 #tabs .other.dirty .name::after { content: " •"; color: var(--accent); }
 #empty { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: max(24px, 5vh) 24px 96px; color: var(--muted); }
