@@ -631,7 +631,9 @@ main:not(.has-note) #toolbar, main.has-folder #toolbar, #app.no-toolbar #toolbar
 #tabPickWrap { position: relative; flex: none; display: none; place-items: center; min-width: 30px; height: 30px; padding: 0 6px; border: 1.5px solid var(--muted); border-radius: 7px; color: var(--muted); font: 600 13px var(--sans); }
 #tabPick { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 @media (max-width: 760px) {
-	#tabs .other { display: none; }
+	/* No tab strip at all, so the buttons have room; the count switches notes,
+	   and renaming, bookmarking and closing are in the ⌘ commands. */
+	#tabs { display: none !important; }
 	#tabPickWrap:not([hidden]) { display: grid; }
 }
 #tabs .other.dirty .name::after { content: " •"; color: var(--accent); }
@@ -992,7 +994,6 @@ main:not(.has-note) #tocBtn { visibility: hidden; }
 	#tabs { flex: 1 1 auto; min-width: 33%; }
 	#tab { flex: 1 1 auto; max-width: none; min-width: 0; }
 	#tab #path { flex: 1; }
-	header .spacer { display: none; }
 	/* Tighter, so a note's buttons and the open-notes count fit a 320px screen. */
 	header { gap: 2px; padding-left: 6px; padding-right: 6px; }
 	header > button.quiet { padding-left: 7px; padding-right: 7px; }

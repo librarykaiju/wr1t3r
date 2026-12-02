@@ -2657,7 +2657,7 @@ function renderTabs() {
 	}
 	if (!shown.includes(editor.path)) strip.append(current);
 	const pick = $("tabPick");
-	$("tabPickWrap").hidden = shown.length < 2;
+	$("tabPickWrap").hidden = !shown.length; // phones only (CSS): with no tab strip there, it names the note too
 	$("tabCount").textContent = shown.length;
 	pick.replaceChildren(...shown.map((p) => Object.assign(document.createElement("option"), { value: p, textContent: tabName(p), selected: p === activeTab() })));
 	requestAnimationFrame(() => (folderTab ? strip.querySelector(".current") : current)?.scrollIntoView?.({ block: "nearest", inline: "nearest" }));
@@ -3852,7 +3852,7 @@ function allCommands() {
 		["Add a tile to Home", addTile, "pin home tile folder command link"],
 		[editor.path && dailyIndex(editor.path) >= 0 ? "Unpin this note from daily notes" : "Pin this note to daily notes", () => (dailyIndex(editor.path) >= 0 ? unpinDaily(editor.path) : pinDaily(editor.path)), "pin daily note card today journal travel keep", true],
 		["Pin a card to daily notes", () => addTile(dailyStore), "pin daily note card today folder command link"],
-		["Rename this note", () => { $("path").focus(); }, "move", true],
+		["Rename this note", () => { if ($("path").offsetParent) $("path").focus(); else renameItem(editor.path); }, "move", true],
 		["Delete this note", () => removeNote(editor.path), "remove", true],
 		["Close this tab", () => closeTab(editor.path), "close", true],
 		["Show reference pane", () => showRef(!ref.on), "split side", true],
