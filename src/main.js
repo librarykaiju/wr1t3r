@@ -67,7 +67,7 @@ import { parseFrontmatter } from "./dvpage.js";
 import { pageText, readIcon, iconElement, descriptionElement } from "./pagehead.js";
 import { followingPath, readFollowing, writeFollowing, refreshDue, readFeeds, neighborsList, newSince, onSite } from "./feeds.js";
 import { homePath, readPins, writePins, DAILY_KEY, pinKind, pinPath, pinTitle, pinColor, pinSize, linkFor, folderLink, viewLink, pinOpens, retargetPins, isAppFile, isSection, tileOrdinals } from "./home.js";
-import { binderPath, isBinder, binderOrder, writeBinder, renameFolderEntry, cardInfo, readBinder } from "./binder.js";
+import { binderPath, isBinder, binderOrder, writeBinder, renameFolderEntry, cardInfo, readBinder, newFolderPath, emptyBinder } from "./binder.js";
 import { reorder } from "./drag.js";
 import { drawBoard, drawOutline, folderWords, stopViews } from "./folderview.js";
 import { mountScrivenings, readingOrder } from "./scrivenings.js";
@@ -792,6 +792,7 @@ function itemMenu(item, x, y) {
 	showMenu([
 		...(isFolder ? [
 			["New note here…", () => newNote(item + "Untitled.md")],
+			["New folder here…", () => newFolder(item)],
 			...(featureOn("longform") ? [
 				["Storyboard", () => openFolderView(item, "corkboard")],
 				["Outliner", () => openFolderView(item, "outliner")],
@@ -3813,6 +3814,7 @@ function allCommands() {
 		["Open a note", quickSwitcher, "quick switcher go to find"],
 		["Run a command", commandPalette, "palette"],
 		["New note", () => newNote(), "create"],
+		["New folder", () => newFolder(), "create directory"],
 		["New note from template", newFromTemplate, "templater"],
 		...NEW_NOTE_KINDS.map((k) => [k.label, () => newKindNote(k), `create template ${k.template.toLowerCase()} ${k.keywords}`]),
 		["New board file", () => newBase(), "create database table grid gallery kanban view bases base"],
@@ -4344,6 +4346,29 @@ async function newNote(suggestion = currentFolder() + "Untitled.md", makeText = 
 	// back so typing lands in the note (a space would press New again).
 	requestAnimationFrame(() => editor.view.focus());
 	scheduleSync();
+}
+
+// A new, empty folder: in parent (a folder path), or by default where the open
+// note is. The vault holds files, not folders, so the folder is made with its
+// _Binder.md (hidden in the notes list), which keeps it on every device.
+async function newFolder(parent = null) {
+	const base = commonFolder(visible());
+	const start = parent ?? currentFolder();
+	const from = start.startsWith(base) ? start.slice(base.length) : "";
+	const input = prompt("New folder (subfolders with /):", from);
+	if (input == null || !input.trim() || input.trim().replace(/\/+$/, "") === from.replace(/\/+$/, "")) return;
+	const folder = newFolderPath(base, input);
+	if (!folder) return toast("That isn't a usable folder name.");
+	const lower = folder.toLowerCase();
+	const there = [...notes.values()].some((n) => !n.deleted && n.path.toLowerCase().startsWith(lower));
+	const path = binderPath(folder);
+	if (!there) await change(path, (cur) => ({ path, text: emptyBinder(), base: cur?.base ?? null, dirty: true, deleted: false }));
+	for (let i = folder.indexOf("/"); i >= 0; i = folder.indexOf("/", i + 1)) openFolders.add(folder.slice(0, i + 1));
+	writeJSON(OPEN_KEY, [...openFolders]);
+	renderTree();
+	document.querySelector(`#tree summary[data-item="${CSS.escape(folder)}"]`)?.scrollIntoView?.({ block: "nearest" });
+	toast(there ? `There's already a folder called “${itemLabel(folder)}”.` : `Made the folder “${itemLabel(folder)}”.`);
+	if (!there) scheduleSync();
 }
 
 // The Properties cleanup panel (src/propcleanview.js): every note with
@@ -8268,6 +8293,7 @@ async function start() {
 
 	$("filter").addEventListener("input", renderTree);
 	$("new").addEventListener("click", () => newNote());
+	$("newFolder").addEventListener("click", () => newFolder());
 	$("project").addEventListener("click", newProject);
 	$("today").addEventListener("click", () => openDaily());
 	// Keep this in step with ACCEPT in src/convert.js. It's set here, not
