@@ -109,8 +109,8 @@ export function openCompile(host) {
 	const fileName = () => (now().title || host.label).replace(/[\\/:*?"<>|#^[\]]/g, "").trim() || "Compiled";
 	const md = (opts) => compileMarkdown(host.parts(), now(), host.text, { embed: host.embed, keepAll: !!host.single, ...opts });
 
-	let exporter = null;
-	const load = () => (exporter ??= import("./exporter.js"));
+	let exporter = null, ready = null; // ready: the module, once loaded
+	const load = () => (exporter ??= import("./exporter.js").then((m) => (ready = m)));
 	let images = null; // loaded once, for the rendered formats
 	const pictures = async (markdown) => {
 		const ex = await load();
@@ -171,6 +171,47 @@ export function openCompile(host) {
 		const blob = await ex.toDocx(r.markdown, { title: s.title, author: s.author, images: await pictures(r.markdown), layout: s.layout });
 		download(blob, fileName() + ".docx");
 	});
+	// Share and Copy hand the text to another app (Apple Notes, mail, a
+	// message) as formatted text. Both work from what the preview already
+	// loaded, so the browser still sees the tap that asked for it: Safari
+	// won't open the share sheet or write the clipboard after a wait.
+	const formatted = async () => {
+		const ex = ready || (await load());
+		const r = md({ render: true, titlePage: false });
+		const html = ex.toFragment(r.markdown, { images: images || (await pictures(r.markdown)), layout: now().layout });
+		return { html, text: plainText(html) };
+	};
+	if (navigator.share) quick("Share…", "Send this to another app, like Notes, Mail or Messages", async () => {
+		const { text } = await formatted();
+		try {
+			await navigator.share({ title: now().title || host.label, text });
+		} catch (e) {
+			if (e.name !== "AbortError") host.toast("Couldn't share: " + e.message);
+		}
+	});
+	quick("Copy", "Copy as formatted text, to paste into another app", async () => {
+		const got = formatted();
+		try {
+			if (window.ClipboardItem && navigator.clipboard?.write) {
+				const blob = (key, type) => got.then((f) => new Blob([f[key]], { type }));
+				await navigator.clipboard.write([new ClipboardItem({ "text/html": blob("html", "text/html"), "text/plain": blob("text", "text/plain") })]);
+			} else {
+				await navigator.clipboard.writeText((await got).text);
+			}
+			host.toast("Copied. Paste it into any app.");
+		} catch (e) {
+			host.toast("Couldn't copy: " + e.message);
+		}
+	});
+	// Like button(), but straight from the tap: no settings save in between.
+	function quick(label, hint, run) {
+		const b = document.createElement("button");
+		b.type = "button";
+		b.textContent = label;
+		b.title = hint;
+		b.addEventListener("click", () => run());
+		actions.append(b);
+	}
 	if (!host.single) button("Save to vault", "Keep the compiled markdown as a note in compiled", async () => host.saveToVault(fileName(), md({}).markdown));
 
 	function close() {
@@ -187,6 +228,47 @@ export function openCompile(host) {
 	open = { close };
 	title.focus();
 	refresh();
+}
+
+// The text of rendered HTML, with blank lines between blocks, "• " or "1. "
+// before list items and a link's address after its words, for apps that only
+// take plain text.
+export function plainText(html) {
+	const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+	// The line breaks between tags aren't text, and the ones inside are spaces.
+	const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+	const gaps = [];
+	while (walk.nextNode()) {
+		const t = walk.currentNode;
+		if (t.parentElement.closest("pre")) continue;
+		if (!t.data.trim() && /\n/.test(t.data)) gaps.push(t);
+		else t.data = t.data.replace(/\s*\n\s*/g, " "); // a soft line break shows as a space
+	}
+	for (const t of gaps) t.remove();
+	for (const a of doc.querySelectorAll("a[href]")) {
+		const href = a.getAttribute("href");
+		if (/^(https?|mailto):/i.test(href) && a.textContent.trim() !== href.replace(/^mailto:/i, "")) a.append(` (${href.replace(/^mailto:/i, "")})`);
+	}
+	for (const li of doc.querySelectorAll("li")) {
+		const list = li.parentElement;
+		const mark = /^[☐☑]/.test(li.textContent.trim()) ? "" : list?.tagName === "OL" ? `${[...list.children].indexOf(li) + (+list.getAttribute("start") || 1)}. ` : "• ";
+		const depth = [...ancestors(li)].filter((el) => el.tagName === "LI").length;
+		li.prepend("\u2003".repeat(depth) + mark);
+	}
+	for (const br of doc.querySelectorAll("br")) br.replaceWith("\n");
+	for (const img of doc.querySelectorAll("img")) img.replaceWith(img.alt ? `[${img.alt}]` : "");
+	// Paragraphs inside a list item don't add blank lines; the list does.
+	for (const el of doc.querySelectorAll("li p")) el.append(el.nextElementSibling ? "\n" : "");
+	for (const el of doc.querySelectorAll("li > ul, li > ol")) el.prepend("\n");
+	for (const el of doc.querySelectorAll("li")) if (el.nextElementSibling) el.append("\n");
+	for (const el of doc.querySelectorAll("p,h1,h2,h3,h4,h5,h6,ul,ol,blockquote,pre,table,hr,div,section,figure")) if (!el.closest("li") || !/^(P|UL|OL)$/.test(el.tagName)) el.append("\n\n");
+	for (const el of doc.querySelectorAll("tr")) el.append("\n");
+	for (const cell of doc.querySelectorAll("td,th")) if (cell.nextElementSibling) cell.append("\t");
+	return doc.body.textContent.replace(/ +\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function* ancestors(el) {
+	for (let p = el.parentElement; p; p = p.parentElement) yield p;
 }
 
 function download(blob, name) {

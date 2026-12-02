@@ -136,7 +136,7 @@ export function setupToolbar(bar, getView, { print, lookUp, type, review, page, 
 	bar.setAttribute("aria-label", "Formatting");
 	let refreshType = () => {};
 	const [first, second, sep, ...rest] = BUTTONS; // undo, redo | font, size | the rest
-	const all = [first, second, sep, "type", ...rest, null, ["Page layout", "Page view, paper size, orientation and margins", "page", (view, btn) => page?.(view, btn)], ["Review", "Track changes, and accept or reject them", "review", (view, btn) => review?.(view, btn)], ["Look up", "Look up the word in the dictionary and thesaurus", "book", (view) => lookUp?.(view)], ["Publish", "Add this note to your website, or export the site", "globe", (view, btn) => publish?.(view, btn)], ["Print or export", "Print or export this note (PDF, Word, HTML)", "print", () => print?.()]];
+	const all = [first, second, sep, "type", ...rest, null, ["Page layout", "Page view, paper size, orientation and margins", "page", (view, btn) => page?.(view, btn)], ["Review", "Track changes, and accept or reject them", "review", (view, btn) => review?.(view, btn)], ["Look up", "Look up the word in the dictionary and thesaurus", "book", (view) => lookUp?.(view)], ["Publish", "Add this note to your website, or export the site", "globe", (view, btn) => publish?.(view, btn)], ["Print, export or share", "Print, export or share this note (PDF, Word, HTML, Copy, Share)", "print", () => print?.()]];
 	for (const b of all) {
 		if (b === "type") { if (type) refreshType = typeControls(bar, type); continue; }
 		if (!b) { bar.append(Object.assign(document.createElement("span"), { className: "tb-sep" })); continue; }
@@ -151,7 +151,7 @@ export function setupToolbar(bar, getView, { print, lookUp, type, review, page, 
 		btn.addEventListener("mousedown", (e) => e.preventDefault());
 		btn.addEventListener("click", () => {
 			const view = getView();
-			if (!view || (view.state.readOnly && !["Print or export", "Page layout", "Publish"].includes(label))) return;
+			if (!view || (view.state.readOnly && !["Print, export or share", "Page layout", "Publish"].includes(label))) return;
 			run(view, btn);
 			view.focus();
 		});

@@ -121,8 +121,8 @@ function renderScript(md, markdown) {
 	return md.renderer.render(out, md.options, env);
 }
 
-// A whole HTML page, styled like a printed book.
-export function toHTML(markdown, { title = "", images = new Map(), layout = "book" } = {}) {
+// The rendered body alone, with pictures inlined as data URLs.
+function renderBody(markdown, images, layout) {
 	const md = parser();
 	const img = md.renderer.rules.image;
 	md.renderer.rules.image = (tokens, i, options, env, self) => {
@@ -135,7 +135,19 @@ export function toHTML(markdown, { title = "", images = new Map(), layout = "boo
 		}
 		return img(tokens, i, options, env, self);
 	};
-	const body = layout === "script" ? renderScript(md, markdown) : md.render(markdown);
+	return layout === "script" ? renderScript(md, markdown) : md.render(markdown);
+}
+
+// Just the HTML of the text, no page or styles: what Copy puts on the
+// clipboard and Share sends, so the other app keeps headings, bold, lists and
+// links in its own look.
+export function toFragment(markdown, { images = new Map(), layout = "book" } = {}) {
+	return renderBody(markdown, images, layout);
+}
+
+// A whole HTML page, styled like a printed book.
+export function toHTML(markdown, { title = "", images = new Map(), layout = "book" } = {}) {
+	const body = renderBody(markdown, images, layout);
 	return `<!doctype html>
 <html lang="en">
 <head>

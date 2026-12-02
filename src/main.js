@@ -3880,7 +3880,7 @@ function allCommands() {
 		...(ocrOn() ? [["Stop reading new pictures and PDFs", () => { setOcrOn(false); toast("New pictures and PDFs won't be read. Ones already read stay searchable."); }, "ocr off"]] : []),
 		...(conflictOf(editor.path) ? [["Settle this conflict copy", () => settleConflict(editor.path), "conflict copy duplicate merge compare sync keep both", true]] : []),
 		["Version history", showHistory, "versions snapshots restore undo earlier backup recover diff compare", true],
-		["Export or print this note", () => exportNote(editor.path), "print pdf word docx html download save", true],
+		["Export, print or share this note", () => exportNote(editor.path), "print pdf word docx html download save share copy send apple notes clipboard", true],
 		["Export as website", () => exportWebsite(), "publish site web neocities github pages html zip blog garden static share"],
 		["Publish to Neocities", () => exportWebsite({ now: "neocities" }), "website site web upload send update"],
 		["Add this note to my website", () => setPublished(editor.path, true), "publish website site web share public", true],
