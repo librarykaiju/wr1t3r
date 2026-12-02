@@ -8328,6 +8328,7 @@ async function start() {
 	$("path").addEventListener("blur", showPath);
 	$("path").addEventListener("focus", () => { showPath(); $("path").select(); });
 	$("closeNote").addEventListener("click", () => activeTab() ? closeTab(activeTab()) : openNote(null));
+	$("closeTabBtn").addEventListener("click", () => activeTab() && closeTab(activeTab()));
 	$("tabPick").addEventListener("change", () => openNote($("tabPick").value, { tab: false }));
 	$("refBtn").addEventListener("click", () => showRef(!ref.on));
 	$("refClose").addEventListener("click", () => showRef(false));
