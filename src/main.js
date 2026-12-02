@@ -8316,6 +8316,7 @@ async function start() {
 	(window.requestIdleCallback || setTimeout)(() => navigator.onLine && import("./convert.js").then((m) => m.warm()).catch(() => {}));
 	$("status").addEventListener("click", () => runSync());
 	$("delete").addEventListener("click", () => editor.path && removeNote(editor.path));
+	$("shareBtn").addEventListener("click", () => editor.path && exportNote(editor.path));
 	$("signout").addEventListener("click", () => signOut());
 	$("menu").addEventListener("click", () => $("app").classList.toggle("menu-open"));
 	$("scrim").addEventListener("click", () => $("app").classList.remove("menu-open"));
