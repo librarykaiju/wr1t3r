@@ -46,11 +46,18 @@ test("repeat rules the built-in calendar can and can't hold", () => {
 	));
 	const m = asRepeats(mwf);
 	assert.equal(m.simplified, false);
-	assert.deepEqual(m.parts.map((p) => [p.start, p.repeat, p.until]), [["2026-10-05T07:00", "weekly", "2026-12-31"], ["2026-10-07T07:00", "weekly", "2026-12-31"], ["2026-10-09T07:00", "weekly", "2026-12-31"]]);
-	assert.equal(asRepeats(biweekly).simplified, true);
+	assert.deepEqual(m.parts.map((p) => [p.start, p.repeat, p.until]), [["2026-10-05T07:00", "every week on Monday, Wednesday and Friday", "2026-12-31"]]);
+	assert.equal(asRepeats(biweekly).parts[0].repeat, "every 2 weeks");
 	const c = asRepeats(count);
-	assert.deepEqual(c.parts.map((p) => [p.start, p.until]), [["2026-10-06", "2026-10-15"], ["2026-10-08", "2026-10-15"]]);
-	assert.equal(asRepeats(monthly2nd).simplified, true);
+	assert.deepEqual(c.parts.map((p) => [p.start, p.repeat, p.until, p.times]), [["2026-10-06", "every week on Tuesday and Thursday", "2026-10-15", 4]]);
+	assert.equal(asRepeats(monthly2nd).parts[0].repeat, "every month on the second Tuesday");
+	const [twice] = readIcs(cal(["UID:z", "SUMMARY:Pay", "DTSTART;VALUE=DATE:20261001", "RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15"]));
+	assert.equal(asRepeats(twice).simplified, true, "the 1st and 15th is more than words hold");
+	// A COUNT rule's note says times, and reads back to the same four days.
+	const note = icsNote(count, c.parts[0]);
+	assert.match(note, /^times: 4$/m);
+	assert.doesNotMatch(note, /^until:/m);
+	assert.deepEqual(occurrences(parseEvent("a.md", note), D("2026-10-01"), D("2026-11-30")).map((o) => o.start), ["2026-10-06", "2026-10-08", "2026-10-13", "2026-10-15"]);
 });
 
 test("plan: notes that read back as events, past ones left out, re-imports skipped, moved occurrences", () => {

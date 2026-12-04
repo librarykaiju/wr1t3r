@@ -543,15 +543,30 @@
 					<div id="evColors" role="radiogroup" aria-label="Event color"></div>
 				</div>
 				<input id="evLocation" placeholder="Location (optional)" maxlength="1000" aria-label="Location">
-				<label class="row" id="evRepeatRow" hidden>Repeats
-					<select id="evRepeat" aria-label="Repeats">
-						<option value="">Never</option>
-						<option value="daily">Every day</option>
-						<option value="weekly">Every week</option>
-						<option value="monthly">Every month</option>
-						<option value="yearly">Every year</option>
-					</select>
+				<label class="row" id="evRepeatRow">Repeats
+					<select id="evRepeat" aria-label="Repeats"><option value="">Never</option></select>
 				</label>
+				<div class="row ev-custom" id="evCustomRow" hidden>Every
+					<input id="evEvery" type="number" min="1" max="99" value="1" aria-label="How many">
+					<select id="evUnit" aria-label="Days, weeks, months or years">
+						<option value="daily">days</option>
+						<option value="weekly">weeks</option>
+						<option value="monthly">months</option>
+						<option value="yearly">years</option>
+					</select>
+					<select id="evMonthWay" aria-label="Which day of the month" hidden></select>
+				</div>
+				<div class="row ev-days" id="evDaysRow" role="group" aria-label="On these days" hidden></div>
+				<div class="row" id="evEndsRow" hidden>Ends
+					<select id="evEnds" aria-label="Ends">
+						<option value="">Never</option>
+						<option value="until">On</option>
+						<option value="times">After</option>
+					</select>
+					<input id="evUntil" type="date" aria-label="Last day it repeats" hidden>
+					<input id="evCount" type="number" min="1" max="999" value="10" aria-label="How many times" hidden>
+					<span id="evCountWord" hidden>times</span>
+				</div>
 				<label class="row">Reminder
 					<select id="evReminder" aria-label="Reminder">
 						<option value="">Calendar default</option>

@@ -32,7 +32,8 @@ const MONTH_ITEMS = 4; // per day in the month grid, before "+ n more"
 // Set by main.js: { on() -> whether the calendar page is on, events(from, days)
 // -> Promise<events|null>, openDay(day), addEvent(day), ink(mark) (opens the
 // add-event form filled in from it; the mark goes once it's added),
-// mark(day, kind, text, time) and unmark(mark) (write the month's marks note) }.
+// mark(day, kind, text, time) and unmark(mark) (write the month's marks note),
+// eventMenu(event, x, y) (edit or delete it, or one occurrence of a repeat) }.
 let host = null;
 export const setCalendarHost = (h) => { host = h; };
 
@@ -59,7 +60,12 @@ function monthGrid(month) {
 // Events by range ("from|days" -> { at, events }), kept between redraws.
 const eventCache = new Map();
 const FRESH = 5 * 60000;
-export const forgetCalendarEvents = () => eventCache.clear();
+// Drawn calendars, so a changed calendar can redraw them.
+const live = new Set();
+export const forgetCalendarEvents = () => {
+	eventCache.clear();
+	for (const w of live) if (w.wrap?.isConnected) w.draw(); else live.delete(w);
+};
 
 // What the page shows, kept while the app is open.
 let anchor = null; // a day in the month or week shown
@@ -83,6 +89,7 @@ class CalendarWidget extends WidgetType {
 			if (narrow !== this.narrow) this.draw();
 		});
 		this.ro.observe(wrap);
+		live.add(this);
 		let x0 = null, y0 = null;
 		wrap.addEventListener("touchstart", (e) => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
 		wrap.addEventListener("touchend", (e) => {
@@ -93,7 +100,7 @@ class CalendarWidget extends WidgetType {
 		});
 		return wrap;
 	}
-	destroy() { this.ro?.disconnect(); }
+	destroy() { this.ro?.disconnect(); live.delete(this); }
 
 	get mode() { return this.narrow ? "agenda" : read(MODE_KEY, "month") === "week" ? "week" : "month"; }
 
@@ -228,6 +235,14 @@ class CalendarWidget extends WidgetType {
 			if (/^#[0-9a-f]{3,8}$/i.test(color || "")) li.style.setProperty("--c", color);
 			if (!e.allDay) { const d = new Date(e.start); li.append(el("span", "cal-time", clock(`${d.getHours()}:${d.getMinutes()}`))); }
 			li.append(el("span", "cal-text", e.title || "(no title)"));
+			if (e.repeats) li.append(el("span", "cal-repeat", "↻"));
+			if (host?.eventMenu && !this.view.state.readOnly) {
+				li.tabIndex = 0;
+				li.title = e.repeats ? "Repeats. Change or delete this one or the series" : "Change or delete this event";
+				const open = (ev) => { const r = li.getBoundingClientRect(); host.eventMenu(e, ev.clientX || r.left, ev.clientY || r.bottom); };
+				li.addEventListener("click", (ev) => { ev.stopPropagation(); open(ev); });
+				li.addEventListener("keydown", (ev) => { if (ev.key === "Enter") open(ev); });
+			}
 			return li;
 		});
 		const all = [...evs, ...cell._items.sort((a, b) => a[1].localeCompare(b[1])).map((x) => x[2])];

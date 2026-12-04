@@ -50,8 +50,8 @@ export function mergedCalendar({ runBase, extra, extraFirst = () => false, onExt
 			if (isNextcloudId(id) || (!id && mainIsExtra)) return tagEvent(await extra.addEvent({ ...body, calendarId: id ? strip(id) : undefined }));
 			return runBase((c) => c.addEvent(body));
 		},
-		async deleteEvent(calendar, id) {
-			return isNextcloudId(calendar) ? extra.deleteEvent(strip(calendar), id) : runBase((c) => c.deleteEvent(calendar, id));
+		async deleteEvent(calendar, id, which) {
+			return isNextcloudId(calendar) ? extra.deleteEvent(strip(calendar), id, which) : runBase((c) => c.deleteEvent(calendar, id, which));
 		},
 		async importEvents(calendarId, events) {
 			if (isNextcloudId(calendarId) || (!calendarId && mainIsExtra)) return extra.importEvents(calendarId ? strip(calendarId) : "", events);

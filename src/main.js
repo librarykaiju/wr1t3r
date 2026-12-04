@@ -32,7 +32,8 @@ import { resolveAttachment, attachmentURL, attachmentBlob } from "./attachments.
 import { api, token, setToken, AuthError } from "./api.js";
 import { runLogged, logNotice, logInfo, logError, logEntries, logText, clearLog, onLog } from "./cmdlog.js";
 import { openStorage, registerStorage, storageKind, setStorageKind } from "./storage.js";
-import { notebookCalendar, eventName, CALENDAR_FOLDER } from "./notecal.js";
+import { notebookCalendar, eventName, CALENDAR_FOLDER, CALENDAR_ID } from "./notecal.js";
+import { repeatChoices, firstDay, plusDays, ruleText, ruleLabel, rrule, WEEKDAY_NAMES } from "./repeatrule.js";
 import { googleClientId, googleTokens, googleHas, beginGoogleSignIn, finishGoogleSignIn, isGoogleReturn, forgetGoogle, googleClient, GoogleSignInEnded, CALENDAR_SCOPES } from "./google.js";
 import { googleCalendar } from "./gcal.js";
 import { driveStorage, DRIVE_SCOPES } from "./gdrive.js";
@@ -4641,6 +4642,18 @@ setCalendarHost({
 	},
 	mark: (day, kind, text, time) => writeMarks(day, (t) => addMark(t, day, kind, text, time)),
 	unmark: (mark) => writeMarks(mark.day, (t) => removeMark(t, mark)),
+	eventMenu(e, x, y) {
+		const items = [];
+		if (e.calendar === CALENDAR_ID && e.path) items.push([e.repeats ? "Edit series" : "Edit", () => openNote(e.path)]);
+		else if (/^https:\/\/(www\.)?google\.com\//.test(e.link || "")) items.push(["Open in Google", () => window.open(e.link, "_blank", "noopener")]);
+		if (eventWritable(e)) {
+			if (e.repeats) items.push(["Change this one", () => changeOccurrence(e)]);
+			if (items.length) items.push(null);
+			if (e.repeats) for (const [label, which] of deleteChoices(e)) items.push([label, () => deleteEvent(e, null, which), "danger"]);
+			else items.push(["Delete", () => askDelete(e, null), "danger"]);
+		}
+		if (items.length) dropMenu(items, x, y);
+	},
 });
 
 // The Timeline's calendar (Settings > Daily note timeline): off until one is
@@ -7314,7 +7327,8 @@ function eventRow(e, now) {
 	if (/^#[0-9a-f]{3,8}$/i.test(e.color)) row.style.setProperty("--c", e.color);
 	const when = document.createElement("span");
 	when.className = "when";
-	when.textContent = agenda.timeLabel(e) + (e.location ? " · " + e.location : "");
+	when.textContent = agenda.timeLabel(e) + (e.location ? " · " + e.location : "") + (e.repeats ? " · ↻" : "");
+	if (e.repeats) when.title = "Repeats";
 	const title = document.createElement("span");
 	title.className = "title";
 	title.textContent = e.title;
@@ -7338,12 +7352,28 @@ function eventRow(e, now) {
 			a.textContent = "Open in Google";
 			acts.append(a);
 		}
-		if (cal?.calendars?.find((c) => c.id === e.calendar)?.writable) {
+		if (e.calendar === CALENDAR_ID && e.path) {
+			const open = document.createElement("button");
+			open.type = "button";
+			open.textContent = e.repeats ? "Edit series" : "Edit";
+			open.title = "Open the event's note: its title, times and repeat are its properties";
+			open.addEventListener("click", () => { openAgenda(false); openNote(e.path); });
+			acts.append(open);
+		}
+		if (e.repeats && eventWritable(e)) {
+			const one = document.createElement("button");
+			one.type = "button";
+			one.textContent = "Change this one";
+			one.title = "Make this day a one-off you can change; the rest of the series stays";
+			one.addEventListener("click", () => changeOccurrence(e));
+			acts.append(one);
+		}
+		if (eventWritable(e)) {
 			const del = document.createElement("button");
 			del.type = "button";
 			del.className = "danger";
 			del.textContent = "Delete";
-			del.addEventListener("click", () => deleteEvent(e, del));
+			del.addEventListener("click", (ev) => askDelete(e, del, ev));
 			acts.append(del);
 		}
 		row.append(acts);
@@ -7351,25 +7381,58 @@ function eventRow(e, now) {
 	return row;
 }
 
-// Deletes an event from the calendar (one occurrence of a repeating one),
-// and its line from that day's planner Timeline when it was brought in there.
-async function deleteEvent(e, button) {
+const eventWritable = (e) => !!cal?.calendars?.find((c) => c.id === e.calendar)?.writable;
+
+// What can go of a repeating event: this one always; this and the ones after
+// it on the notebook's and Nextcloud's calendars (Google needs its own app
+// for that); every one where the series is known.
+function deleteChoices(e) {
+	const google = e.calendar !== CALENDAR_ID && !isNextcloudId(e.calendar);
+	return [
+		["Delete this one", "one"],
+		!google && ["Delete this and the ones after", "following"],
+		(!google || e.series) && ["Delete every one", "all"],
+	].filter(Boolean);
+}
+
+// Delete: a one-off asks first; a repeating one asks which.
+function askDelete(e, button, ev) {
+	if (!e.repeats) {
+		if (!confirm(`Delete “${e.title}” (${agenda.timeLabel(e)})${calNotebook && !isNextcloudId(e.calendar) ? "" : " from " + providerName(e.calendar)}?`)) return;
+		return deleteEvent(e, button, "one");
+	}
+	const r = button.getBoundingClientRect();
+	dropMenu(deleteChoices(e).map(([label, which]) => [label, () => deleteEvent(e, button, which), which === "one" ? "" : "danger"]), ev?.clientX || r.left, ev?.clientY || r.bottom);
+}
+
+// Deletes an event from the calendar: one occurrence of a repeating one,
+// that one and the later ones, or all of them; and its line from that day's
+// planner Timeline when it was brought in there.
+async function deleteEvent(e, button, which = "one") {
 	if (!navigator.onLine && !calNotebook) return toast("Deleting an event needs a connection.");
-	const when = agenda.timeLabel(e);
-	if (!confirm(`Delete “${e.title}” (${when})${calNotebook && !isNextcloudId(e.calendar) ? "" : " from " + providerName(e.calendar)}?` + (e.repeats || /_\d{8}(T\d{6}Z)?$/.test(e.id) ? "\n\nIt repeats: only this occurrence is deleted." : ""))) return;
-	button.disabled = true;
+	if (which !== "one" && !confirm(which === "all" ? `Delete every “${e.title}”?` : `Delete “${e.title}” from ${agenda.eventStart(e).toLocaleDateString([], { month: "short", day: "numeric" })} on?`)) return;
+	if (button) button.disabled = true;
 	try {
-		await calendarDo((c) => c.deleteEvent(e.calendar, e.id));
+		const google = e.calendar !== CALENDAR_ID && !isNextcloudId(e.calendar);
+		await calendarDo((c) => c.deleteEvent(e.calendar, google && which === "all" ? e.series : e.id, which));
 	} catch (err) {
-		button.disabled = false;
+		if (button) button.disabled = false;
 		if (err instanceof AuthError) return signOut(SIGNED_OUT);
 		return toast("Couldn't delete it: " + err.message, 8000);
+	}
+	openEvent = null;
+	forgetCalendarEvents();
+	forgetWeekEvents();
+	if (which !== "one") {
+		cal = cal && { ...cal, at: 0 };
+		monthData = null; pickData = null;
+		await loadAgenda(true);
+		return toast(which === "all" ? `Deleted every “${e.title}”.` : `Deleted “${e.title}” from ${agenda.eventStart(e).toLocaleDateString([], { month: "short", day: "numeric" })} on.`);
 	}
 	const gone = (list) => list.filter((x) => !(x.calendar === e.calendar && x.id === e.id));
 	if (cal?.events) { cal = { ...cal, events: gone(cal.events) }; writeJSON(AGENDA_KEY, cal); }
 	if (pickData) pickData = { ...pickData, events: gone(pickData.events) };
 	if (monthData) monthData = { ...monthData, events: gone(monthData.events) };
-	openEvent = null;
 	renderAgenda();
 	// The day's Timeline, if the event was imported into it.
 	const day = e.allDay ? e.start : agenda.dayKey(new Date(e.start));
@@ -7382,6 +7445,28 @@ async function deleteEvent(e, button) {
 		});
 	}
 	toast(`Deleted “${e.title}”` + (fromTimeline ? ` and took it off ${day}'s Timeline.` : "."));
+}
+
+// "Change this one": the add-event form filled in from one occurrence, as a
+// one-off; once it's added, that day comes off the series.
+let detaching = null;
+function changeOccurrence(e) {
+	openAgenda(true);
+	const start = agenda.eventStart(e);
+	showAddEvent(true, start);
+	const hm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+	$("evTitle").value = e.title;
+	$("evLocation").value = e.location || "";
+	$("evAllDay").checked = e.allDay;
+	if (e.allDay) $("evEndDate").value = agenda.dayKey(agenda.addDays(agenda.eventStart({ allDay: true, start: e.end }), -1));
+	else { $("evStart").value = hm(start); $("evEnd").value = hm(new Date(e.end)); evPrevStart = $("evStart").value; }
+	if ([...$("evCalendar").options].some((o) => o.value === e.calendar)) $("evCalendar").value = e.calendar;
+	allDayFields();
+	formTarget();
+	$("evRepeat").value = "";
+	repeatFields();
+	$("addEvent").querySelector("[type=submit]").textContent = "Change this one";
+	detaching = e;
 }
 
 // ---- three columns ------------------------------------------------------------------
@@ -7465,6 +7550,7 @@ function openAgenda(on) {
 
 function showAddEvent(on, day = null) {
 	inking = null;
+	detaching = null;
 	$("addEvent").hidden = !on;
 	$("evError").textContent = "";
 	if (!on) return;
@@ -7478,19 +7564,76 @@ function showAddEvent(on, day = null) {
 	$("evStart").value = hm(start);
 	$("evEnd").value = hm(new Date(start.getTime() + 3600000));
 	evPrevStart = $("evStart").value;
+	$("evEnds").value = "";
+	$("evEvery").value = "1";
+	fillRepeats(true);
 	allDayFields();
 	formTarget();
 	$("evTitle").focus();
 }
 
-// Whether the picked calendar can repeat an event (the notebook's and
-// Nextcloud's can; Google's through wr1t3r can't yet).
-const canRepeat = (id) => isNextcloudId(id) || (calNotebook && (!id || id === "notebook"));
-// The repeat row and button for the calendar picked in the form.
+// Whether the picked calendar is the notebook's own (else Google's or Nextcloud's).
+const toNotebook = (id) => !isNextcloudId(id) && calNotebook && (!id || id === CALENDAR_ID);
+const toGoogle = (id) => !isNextcloudId(id) && !toNotebook(id);
+// The submit button for the calendar picked in the form.
 function formTarget() {
 	const id = $("evCalendar").value;
-	$("evRepeatRow").hidden = !canRepeat(id);
-	$("addEvent").querySelector("[type=submit]").textContent = calNotebook && !isNextcloudId(id) ? "Add event" : "Add to " + providerName(id);
+	$("addEvent").querySelector("[type=submit]").textContent = detaching ? "Change this one" : toNotebook(id) ? "Add event" : "Add to " + providerName(id);
+}
+
+// ---- Repeats in the add-event form (src/repeatrule.js) ----
+// The choices follow the date (every week on Tuesday, the second Tuesday...);
+// Custom… takes every N days, weeks, months or years, the weekdays, and which
+// day of the month. Ends: never, on a day, or after so many times.
+function fillRepeats(reset = false) {
+	const sel = $("evRepeat"), day = $("evDate").value, keep = reset ? "" : sel.value;
+	const choices = repeatChoices(day);
+	sel.textContent = "";
+	sel.append(new Option("Never", ""));
+	for (const c of choices) sel.append(new Option(c.label, c.value));
+	sel.append(new Option("Custom…", "custom"));
+	sel.value = [...sel.options].some((o) => o.value === keep) ? keep : keep.startsWith("monthly") ? "monthly" : "";
+	const way = $("evMonthWay"), wayKeep = way.value;
+	way.textContent = "";
+	for (const c of choices.filter((c) => c.value.startsWith("monthly"))) way.append(new Option(c.label.replace(/^Every month /, ""), c.value));
+	way.value = [...way.options].some((o) => o.value === wayKeep) ? wayKeep : "monthly";
+	const wd = day ? new Date(day + "T12:00").getDay() : 1;
+	const box = $("evDaysRow");
+	box.textContent = "";
+	for (const d of [1, 2, 3, 4, 5, 6, 0]) {
+		const b = document.createElement("button");
+		b.type = "button";
+		b.className = "ev-day";
+		b.textContent = WEEKDAY_NAMES[d].slice(0, 2);
+		b.title = WEEKDAY_NAMES[d];
+		b.dataset.day = d;
+		b.setAttribute("aria-pressed", String(d === wd));
+		b.addEventListener("click", () => b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")));
+		box.append(b);
+	}
+	repeatFields();
+}
+function repeatFields() {
+	const v = $("evRepeat").value, unit = $("evUnit").value, ends = $("evEnds").value;
+	$("evCustomRow").hidden = v !== "custom";
+	$("evMonthWay").hidden = v !== "custom" || unit !== "monthly";
+	$("evDaysRow").hidden = v !== "custom" || unit !== "weekly";
+	$("evEndsRow").hidden = !v;
+	$("evUntil").hidden = ends !== "until";
+	$("evCount").hidden = $("evCountWord").hidden = ends !== "times";
+	if (ends === "until" && !$("evUntil").value && $("evDate").value) $("evUntil").value = plusDays($("evDate").value, 90);
+}
+// The rule picked in the form, or null for Never.
+function formRule() {
+	const v = $("evRepeat").value, day = $("evDate").value;
+	if (!v) return null;
+	const choices = repeatChoices(day);
+	if (v !== "custom") return choices.find((c) => c.value === v)?.rule || null;
+	const freq = $("evUnit").value;
+	const interval = Math.min(99, Math.max(1, parseInt($("evEvery").value, 10) || 1));
+	const base = freq === "monthly" ? choices.find((c) => c.value === $("evMonthWay").value)?.rule : null;
+	const days = freq === "weekly" ? [...$("evDaysRow").querySelectorAll("[aria-pressed=true]")].map((b) => Number(b.dataset.day)).sort((a, b) => a - b) : [];
+	return { freq, interval, days, nth: base?.nth || 0, weekday: base?.weekday || 0 };
 }
 
 // An .ics file's events, into the notebook's calendar or the Google or
@@ -7599,25 +7742,48 @@ async function addEvent(e) {
 	if (!navigator.onLine && !calNotebook) { $("evError").textContent = "Adding events needs a connection."; return; }
 	const all = $("evAllDay").checked;
 	if (all && $("evEndDate").value && $("evEndDate").value < $("evDate").value) { $("evError").textContent = "The last day is before the first."; return; }
+	const calendarId = $("evCalendar").value;
+	// A repeat starts on the first day its rule falls on (the next Monday,
+	// the next second Tuesday), and the end moves with it.
+	const rule = formRule();
+	let date = $("evDate").value, endDate = $("evEndDate").value;
+	if (rule) {
+		if (rule.freq === "weekly" && $("evRepeat").value === "custom" && !rule.days.length) { $("evError").textContent = "Pick at least one day of the week."; return; }
+		const first = firstDay(rule, date);
+		if (first !== date) {
+			const by = Math.round((new Date(first + "T12:00") - new Date(date + "T12:00")) / 864e5);
+			if (endDate) endDate = plusDays(endDate, by);
+			date = first;
+		}
+	}
+	const ends = rule ? $("evEnds").value : "";
+	const until = ends === "until" ? $("evUntil").value : "";
+	const times = ends === "times" ? Math.min(999, Math.max(1, parseInt($("evCount").value, 10) || 1)) : 0;
+	if (ends === "until" && (!until || until < date)) { $("evError").textContent = "The repeat's last day is before its first."; return; }
 	const submit = $("addEvent").querySelector("[type=submit]");
 	submit.disabled = true;
 	try {
 		const body = agenda.formEvent({
-			title: $("evTitle").value, allDay: all, date: $("evDate").value, endDate: $("evEndDate").value,
+			title: $("evTitle").value, allDay: all, date, endDate,
 			startTime: $("evStart").value, endTime: $("evEnd").value, reminder: $("evReminder").value, location: $("evLocation").value,
 			colorId: eventColor,
 		}, Intl.DateTimeFormat().resolvedOptions().timeZone);
-		const calendarId = $("evCalendar").value;
 		if (calendarId) { body.calendarId = calendarId; storeRaw("wr1t3rEventCal", calendarId); }
-		if (canRepeat(calendarId) && $("evRepeat").value) body.repeat = $("evRepeat").value;
+		if (rule && toGoogle(calendarId)) body.recurrence = [rrule(rule, { until, times, allDay: all })];
+		else if (rule) Object.assign(body, { repeat: ruleText(rule), until, times });
 		await calendarDo((c) => c.addEvent(body));
-		const inked = inking;
+		const inked = inking, detached = detaching;
 		showAddEvent(false);
 		if (inked) await writeMarks(inked.day, (t) => removeMark(t, inked));
+		if (detached) {
+			try { await calendarDo((c) => c.deleteEvent(detached.calendar, detached.id, "one")); }
+			catch (err) { toast(`Added the changed one, but couldn't take ${agenda.eventStart(detached).toLocaleDateString([], { month: "short", day: "numeric" })} off the series: ${err.message}`, 8000); }
+		}
 		forgetCalendarEvents();
 		forgetWeekEvents();
 		const where = cal?.calendars?.find((c) => c.id === calendarId);
-		toast(calNotebook && !isNextcloudId(calendarId) ? `Added “${body.title}”.` : `Added “${body.title}” to ${where && !where.primary ? agenda.calendarLabel(where) : providerName(calendarId)}.`);
+		const repeats = rule ? ` ${ruleLabel(rule, { until, times })}, from ${new Date(date + "T12:00").toLocaleDateString([], { month: "short", day: "numeric" })}.` : "";
+		toast((calNotebook && !isNextcloudId(calendarId) ? `Added “${body.title}”.` : `Added “${body.title}” to ${where && !where.primary ? agenda.calendarLabel(where) : providerName(calendarId)}.`) + repeats, repeats ? 6000 : undefined);
 		cal = cal && { ...cal, at: 0 };
 		monthData = null; pickData = null;
 		await loadAgenda();
@@ -7669,7 +7835,8 @@ function setupAgenda() {
 		evPrevStart = $("evStart").value;
 	});
 	$("evCalendar").addEventListener("change", () => { pickColor(eventColor); formTarget(); });
-	$("evDate").addEventListener("change", () => { if ($("evEndDate").value < $("evDate").value) $("evEndDate").value = $("evDate").value; });
+	$("evDate").addEventListener("change", () => { if ($("evEndDate").value < $("evDate").value) $("evEndDate").value = $("evDate").value; fillRepeats(); });
+	for (const id of ["evRepeat", "evUnit", "evEnds"]) $(id).addEventListener("change", repeatFields);
 	$("addEvent").addEventListener("submit", addEvent);
 	document.addEventListener("click", (e) => {
 		// The list redraws on each tap, so a tapped row may already be gone.

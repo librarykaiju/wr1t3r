@@ -866,6 +866,10 @@ main:not(.has-note) #count { visibility: hidden; }
 #addEvent .check { font-size: 14px; display: flex; gap: 6px; align-items: center; }
 #addEvent select, #dailyCal, #remCal { font: inherit; font-size: 14px; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px; flex: 1; }
 #addEvent .error:empty { display: none; }
+#addEvent .ev-custom input[type=number], #addEvent #evCount { flex: 0 0 4.5em; width: 4.5em; font: inherit; font-size: 14px; }
+#evDaysRow { flex-wrap: wrap; gap: 4px; }
+#evDaysRow .ev-day { min-width: 2.3em; padding: 4px 6px; font-size: 13px; border-radius: 999px; border: 1px solid var(--line); background: none; color: inherit; }
+#evDaysRow .ev-day[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 #agendaNote:empty { display: none; }
 /* Month calendar above the agenda (desktop) */
 #calMonth { margin: 0 0 14px; }
@@ -1708,6 +1712,8 @@ main:not(.has-note) #homeBtn { color: var(--accent); }
 .cal-text { min-width: 0; }
 .cal-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cal-event { --c: var(--accent); padding: 1px 5px; border-left: 3px solid var(--c); border-radius: 4px; background: color-mix(in srgb, var(--c) 12%, transparent); }
+.cal-event[tabindex] { cursor: pointer; }
+.cal-repeat { margin-left: auto; padding-left: 3px; opacity: .6; font-size: .9em; }
 .cal-pencil { padding: 0 5px; border: 1.5px dashed color-mix(in srgb, var(--fg) 35%, transparent); border-radius: 5px; color: color-mix(in srgb, var(--fg) 70%, transparent); font-family: OpenMoji, "Bradley Hand", "Segoe Print", "Chalkboard SE", "Comic Neue", cursive; cursor: pointer; }
 .cal-pencil:hover, .cal-pencil:focus-visible { border-color: var(--accent); color: var(--fg); outline: none; }
 .cal-task input { flex: none; margin: 1px 0 0; accent-color: var(--accent); }

@@ -45,7 +45,12 @@ const shown = new Map();
 // Events by week (Monday -> { at, events }), so redraws don't fetch again.
 const eventCache = new Map();
 const FRESH = 5 * 60000;
-export const forgetWeekEvents = () => eventCache.clear();
+// Drawn week blocks, so a changed calendar can redraw them.
+const live = new Set();
+export const forgetWeekEvents = () => {
+	eventCache.clear();
+	for (const w of live) if (w.wrap?.isConnected) w.draw(shown.get(w.path) || w.from); else live.delete(w);
+};
 
 const shortDay = (day) => { const d = new Date(day + "T12:00"); return `${MONTHS[d.getMonth()]} ${d.getDate()}`; };
 
@@ -57,12 +62,14 @@ class WeekWidget extends WidgetType {
 	}
 	eq(o) { return o.key === this.key; }
 	ignoreEvent() { return true; }
+	destroy() { live.delete(this); }
 
 	toDOM(view) {
 		const wrap = el("div", "week");
 		this.wrap = wrap;
 		this.view = view;
 		this.draw(shown.get(this.path) || this.from);
+		live.add(this);
 		// A sideways swipe steps a week, on a phone.
 		let x0 = null, y0 = null;
 		wrap.addEventListener("touchstart", (e) => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
@@ -169,6 +176,7 @@ class WeekWidget extends WidgetType {
 					if (/^#[0-9a-f]{3,8}$/i.test(color || "")) li.style.setProperty("--c", color);
 					if (!e.allDay) li.append(el("span", "week-event-time", timeLabel(e).split("–")[0]));
 					li.append(el("span", "week-event-title", e.title || "(no title)"));
+					if (e.repeats) li.append(Object.assign(el("span", "cal-repeat", "↻"), { title: "Repeats" }));
 					return li;
 				}));
 			}

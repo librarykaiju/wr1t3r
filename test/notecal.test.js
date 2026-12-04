@@ -102,3 +102,44 @@ test("the calendar over notes: add, list, delete one occurrence, delete an event
 	r = await cal.events(D("2026-10-07"), D("2026-10-09"));
 	assert.deepEqual(r.events.map((e) => e.start), ["2026-10-08T07:00"]);
 });
+
+test("richer repeats: every other week on two days, the second Tuesday, so many times", async () => {
+	const { endBefore } = await import("../src/notecal.js");
+	const D = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+	const ev = (y) => parseEvent("_wr1t3r/Calendar/x.md", `---\n${y}\n---\n`);
+	const two = ev("title: Run\nstart: 2026-12-02T07:00\nend: 2026-12-02T08:00\nrepeat: every 2 weeks on Monday and Friday\nskip: [2026-12-14]");
+	assert.deepEqual(occurrences(two, D("2026-12-01"), D("2027-01-01")).map((o) => o.start), ["2026-12-04T07:00", "2026-12-18T07:00", "2026-12-28T07:00"]);
+	const board = ev("title: Board\nstart: 2026-12-08\nrepeat: every month on the second Tuesday\ntimes: 3");
+	assert.deepEqual(occurrences(board, D("2026-12-01"), D("2027-12-01")).map((o) => o.start), ["2026-12-08", "2027-01-12", "2027-02-09"]);
+	const o = occurrences(board, D("2027-01-01"), D("2027-02-01"))[0];
+	assert.deepEqual([o.id, o.day, o.repeats], ["2027-01-12|_wr1t3r/Calendar/x.md", "2027-01-12", true]);
+	assert.equal(ev("title: x\nstart: 2026-12-08\nrepeat: whenever").repeat, "", "a rule it can't read is a one-off");
+	// The form writes the rule and its end.
+	const text = eventText({ title: "Gym", allDay: true, start: "2026-12-07", end: "2026-12-07", repeat: "every week on Monday and Thursday", until: "2027-03-01" });
+	assert.match(text, /^repeat: every week on Monday and Thursday\nuntil: 2027-03-01$/m);
+	assert.match(eventText({ title: "Gym", allDay: true, start: "2026-12-07", repeat: "daily", times: 10, until: "2027-03-01" }), /^repeat: daily\ntimes: 10\n---/m);
+	// Ending a series before a day.
+	assert.equal(endBefore("---\ntitle: a\nrepeat: daily\n---\n", "2027-01-05"), "---\ntitle: a\nrepeat: daily\nuntil: 2027-01-04\n---\n");
+	assert.equal(endBefore("---\nuntil: 2027-06-01\n---\n", "2027-01-05"), "---\nuntil: 2027-01-04\n---\n");
+	assert.equal(endBefore("---\nuntil: 2026-06-01\n---\n", "2027-01-05"), "---\nuntil: 2026-06-01\n---\n", "already ends sooner");
+});
+
+test("deleting one, the following, or every occurrence", async () => {
+	const files = new Map([["_wr1t3r/Calendar/run.md", "---\ntitle: Run\nstart: 2026-12-01\nrepeat: daily\n---\n"]]);
+	const host = {
+		folder: () => "_wr1t3r/Calendar/",
+		notes: () => [...files].map(([path, text]) => ({ path, text })),
+		write: async (p, fn) => files.set(p, fn(files.get(p))),
+		remove: async (p) => files.delete(p),
+	};
+	const c = notebookCalendar(host);
+	await c.deleteEvent("notebook", "2026-12-03|_wr1t3r/Calendar/run.md", "one");
+	assert.match(files.get("_wr1t3r/Calendar/run.md"), /^skip: \[2026-12-03\]$/m);
+	await c.deleteEvent("notebook", "2026-12-10|_wr1t3r/Calendar/run.md", "following");
+	assert.match(files.get("_wr1t3r/Calendar/run.md"), /^until: 2026-12-09$/m);
+	await c.deleteEvent("notebook", "2026-12-01|_wr1t3r/Calendar/run.md", "following");
+	assert.equal(files.size, 0, "from the first day on is the whole series");
+	files.set("_wr1t3r/Calendar/run.md", "---\ntitle: Run\nstart: 2026-12-01\nrepeat: daily\n---\n");
+	await c.deleteEvent("notebook", "2026-12-05|_wr1t3r/Calendar/run.md", "all");
+	assert.equal(files.size, 0);
+});
