@@ -8505,14 +8505,8 @@ async function start() {
 		const a = e.target.closest("a");
 		if (!a) return;
 		e.preventDefault();
-		const path = decodeURIComponent(a.hash.slice(1));
-		// A note found by opening folders: they fold back up behind it.
-		// (Bookmarks and tags are sections, not folders.)
-		if (a.closest("details:not(.side-section)")) {
-			openFolders = new Set([...openFolders].filter((f) => !path.startsWith(f)));
-			writeJSON(OPEN_KEY, [...openFolders]);
-		}
-		openNote(path);
+		// Folders stay open behind the note: only their own arrow shuts them.
+		openNote(decodeURIComponent(a.hash.slice(1)));
 	});
 	window.addEventListener("hashchange", () => {
 		if (clipFromHash() || newsFromHash() || followFromHash()) return;
