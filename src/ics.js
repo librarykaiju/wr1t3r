@@ -4,12 +4,14 @@
 // a built-in calendar note from one (src/notecal.js), and googleEvent the
 // body Google Calendar's import wants.
 //
-// The built-in calendar repeats daily, weekly, monthly or yearly. A weekly
-// rule on several days (Mon, Wed, Fri) becomes one weekly event per day.
-// Rules it can't hold (every other week, the second Tuesday of the month)
-// come in as their first date only, and are counted so the person is told.
+// The built-in calendar holds most rules in words (src/repeatrule.js): every
+// N days, weeks, months or years, chosen weekdays, "the second Tuesday", an
+// end date or a number of times. Rules it can't hold (the 1st and 15th, the
+// last weekday of the month) come in as their first date only, and are
+// counted so the person is told.
 
-import { eventText, REPEATS } from "./notecal.js";
+import { eventText } from "./notecal.js";
+import { fromRrule, ruleText, ruleDays } from "./repeatrule.js";
 import { dayKey, addDays } from "./agenda.js";
 
 // Lines as {name, params, value}, with folded lines joined.
@@ -68,7 +70,6 @@ export function readTime(value, params = {}) {
 }
 
 const day = (s) => { const [y, m, d] = s.slice(0, 10).split("-").map(Number); return new Date(y, m - 1, d); };
-const WEEKDAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
 // minutes before, from a VALARM's TRIGGER (-PT15M, -P1D, -PT1H30M)
 function triggerMinutes(v) {
@@ -125,7 +126,7 @@ function finish(c) {
 		if (parts.COUNT) count = Math.max(1, parseInt(parts.COUNT, 10) || 1);
 		const byday = parts.BYDAY ? parts.BYDAY.split(",").map((d) => d.toUpperCase()) : [];
 		const other = Object.keys(parts).filter((k) => !["FREQ", "UNTIL", "COUNT", "INTERVAL", "BYDAY", "WKST"].includes(k));
-		rule = { freq, interval: parseInt(parts.INTERVAL || "1", 10) || 1, byday, other };
+		rule = { freq, interval: parseInt(parts.INTERVAL || "1", 10) || 1, byday, other, monthday: parts.BYMONTHDAY || "", month: parts.BYMONTH || "" };
 	}
 	return {
 		uid: text("UID"),
@@ -146,42 +147,21 @@ function finish(c) {
 	};
 }
 
-// The weekly event split by weekday: [{ start, end }] shifted to each day.
-function shift(e, days) {
-	const move = (s) => (s.length === 10 ? dayKey(addDays(day(s), days)) : dayKey(addDays(day(s), days)) + s.slice(10));
-	return { start: move(e.start), end: move(e.end) };
-}
-
-// How the built-in calendar can hold an event's rule: [{ start, end, repeat,
-// until }] (more than one for a weekly rule on several days), and whether
-// anything had to be dropped.
+// How the built-in calendar can hold an event's rule: { parts: [{ start,
+// end, repeat, until, times }], simplified } (simplified when the rule had
+// to be dropped).
 export function asRepeats(e) {
-	const once = [{ start: e.start, end: e.end, repeat: "", until: "" }];
+	const once = [{ start: e.start, end: e.end, repeat: "", until: "", times: 0 }];
 	if (!e.rule) return { parts: once, simplified: false };
-	const r = e.rule;
-	const freq = REPEATS.includes(r.freq) ? r.freq : "";
-	const first = day(e.start);
-	const ok = freq && r.interval === 1 && !r.other.length &&
-		(!r.byday.length || (freq === "weekly" && r.byday.every((d) => WEEKDAYS.includes(d))) || (freq === "daily" && r.byday.length === 7) ||
-		 (r.byday.length === 1 && r.byday[0] === WEEKDAYS[first.getDay()] && freq === "weekly"));
-	if (!ok) return { parts: once, simplified: true };
-	let starts = [e];
-	if (freq === "weekly" && r.byday.length) {
-		starts = WEEKDAYS.map((d, i) => r.byday.includes(d) ? (i - first.getDay() + 7) % 7 : -1).filter((n) => n >= 0).sort((a, b) => a - b).map((n) => shift(e, n));
-	}
+	const rule = fromRrule(e.rule, e.start.slice(0, 10));
+	if (!rule) return { parts: once, simplified: true };
 	let until = e.until;
 	if (e.count) {
-		// The day of the count-th occurrence, across all the weekdays.
-		let n = 0, d = first, last = first;
-		for (let guard = 0; n < e.count && guard < 40000; guard++, d = addDays(d, 1)) {
-			if (freq === "daily" || (freq === "weekly" && starts.some((s) => day(s.start).getDay() === d.getDay()))) { n++; last = d; }
-			else if (freq === "monthly" && d.getDate() === first.getDate()) { n++; last = d; }
-			else if (freq === "yearly" && d.getDate() === first.getDate() && d.getMonth() === first.getMonth()) { n++; last = d; }
-		}
-		const c = dayKey(last);
-		until = until && until < c ? until : c;
+		// The day of the count-th time, so a finished one counts as past.
+		let n = 0;
+		for (const d of ruleDays(rule, e.start.slice(0, 10))) if (++n >= e.count || n > 40000) { until = until && until < d ? until : d; break; }
 	}
-	return { parts: starts.map((s) => ({ start: s.start, end: s.end, repeat: freq, until })), simplified: false };
+	return { parts: [{ start: e.start, end: e.end, repeat: ruleText(rule), until, times: e.count || 0 }], simplified: false };
 }
 
 const yamlLine = (k, v) => `${k}: ${/^[\w .,'()&/@:-]*$/.test(v) && !/^[\s-]|\s$|^(true|false|null|yes|no|~|none)$/i.test(v) && !/^\d/.test(v) && !/: /.test(v) ? v : JSON.stringify(v)}`;
@@ -191,10 +171,9 @@ export function icsNote(e, part, skip = []) {
 	const text = eventText({
 		title: e.title, allDay: e.allDay, start: part.start, end: part.end,
 		location: e.location, description: e.description,
-		reminder: e.reminder == null ? undefined : e.reminder, repeat: part.repeat,
+		reminder: e.reminder == null ? undefined : e.reminder, repeat: part.repeat, until: part.until, times: part.times,
 	});
 	const extra = [];
-	if (part.until) extra.push(`until: ${part.until}`);
 	const skips = part.repeat ? [...new Set(skip)].filter((d) => d >= part.start.slice(0, 10)).sort() : [];
 	if (skips.length) extra.push(`skip: [${skips.join(", ")}]`);
 	if (e.uid) extra.push(yamlLine("uid", e.uid));
@@ -220,7 +199,7 @@ export function planIcs(events, existing = new Set(), today = dayKey(new Date())
 	for (const e of events) {
 		const key = idOf(e);
 		if (e.uid && existing.has(key)) { already++; continue; }
-		const { parts, simplified: s } = e.recurrenceId ? { parts: [{ start: e.start, end: e.end, repeat: "", until: "" }], simplified: false } : asRepeats(e);
+		const { parts, simplified: s } = e.recurrenceId ? { parts: [{ start: e.start, end: e.end, repeat: "", until: "", times: 0 }], simplified: false } : asRepeats(e);
 		const lastDay = parts.some((p) => p.repeat && (!p.until || p.until >= today)) ? today : e.end.slice(0, 10);
 		if (lastDay < today) { past++; continue; }
 		if (s) simplified++;

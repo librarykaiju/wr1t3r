@@ -12,8 +12,11 @@
 //   location: Main St
 //   color: 7                     a Google event color (src/agenda.js)
 //   reminder: 30                 minutes before; none for no alert
-//   repeat: weekly               daily, weekly, monthly or yearly
+//   repeat: weekly               daily, weekly, monthly, yearly, or in words:
+//                                "every 2 weeks on Monday and Thursday",
+//                                "every month on the last Friday" (src/repeatrule.js)
 //   until: 2026-12-31            optional last day it repeats on
+//   times: 10                    optional: how many times in all
 //   skip: [2026-10-14]           occurrences deleted from a repeating event
 //   ---
 //   Notes about the event.
@@ -22,6 +25,7 @@
 
 import { parseYaml } from "./bases.js";
 import { EVENT_COLORS, dayKey, addDays } from "./agenda.js";
+import { parseRule, ruleText, ruleDays, plusDays } from "./repeatrule.js";
 
 export const CALENDAR_ID = "notebook";
 export const CALENDAR_FOLDER = "Calendar/";
@@ -61,8 +65,10 @@ export function parseEvent(path, text) {
 	else end = LOCAL.test(end) && end > start ? end : localTime(new Date(day(start.slice(0, 10)).getTime() + minutesOf(start) * 60000 + 3600000));
 	const reminder = str(y.reminder).toLowerCase();
 	const alerts = reminder === "none" ? [] : /^\d+$/.test(reminder) ? [Number(reminder)] : allDay ? [] : [DEFAULT_ALERT];
-	const repeat = REPEATS.includes(str(y.repeat).toLowerCase()) ? str(y.repeat).toLowerCase() : "";
+	const rule = parseRule(y.repeat);
+	const repeat = rule ? ruleText(rule) : "";
 	const until = DATE.test(str(y.until)) ? str(y.until) : "";
+	const times = rule && /^\d+$/.test(str(y.times)) ? Number(str(y.times)) : 0;
 	const skip = (Array.isArray(y.skip) ? y.skip : y.skip ? [y.skip] : []).map(str).filter((s) => DATE.test(s));
 	return {
 		path,
@@ -70,7 +76,7 @@ export function parseEvent(path, text) {
 		allDay, start, end,
 		location: str(y.location),
 		color: EVENT_COLORS[str(y.color)]?.[1] || COLOR,
-		alerts, repeat, until, skip,
+		alerts, repeat, rule, until, times, skip,
 		description: f.body.trim(),
 	};
 }
@@ -82,17 +88,6 @@ function localTime(d) {
 	return `${dayKey(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-// The nth period after the event's first day.
-function shiftDay(first, repeat, n) {
-	const d = day(first);
-	if (repeat === "daily") return addDays(d, n);
-	if (repeat === "weekly") return addDays(d, 7 * n);
-	const months = repeat === "monthly" ? n : 12 * n;
-	const y = d.getFullYear(), m = d.getMonth() + months;
-	const last = new Date(y, m + 1, 0).getDate(); // the 31st becomes the month's last day
-	return new Date(y, m, Math.min(d.getDate(), last));
-}
-
 // The agenda's event objects for every occurrence that overlaps [from, to).
 export function occurrences(ev, from, to) {
 	const firstDay = ev.start.slice(0, 10);
@@ -101,7 +96,7 @@ export function occurrences(ev, from, to) {
 	const make = (startDay) => {
 		const endDay = dayKey(addDays(day(startDay), spanDays));
 		const o = {
-			id: ev.repeat ? `${startDay}|${ev.path}` : ev.path,
+			id: ev.rule ? `${startDay}|${ev.path}` : ev.path,
 			calendar: CALENDAR_ID,
 			title: ev.title,
 			allDay: ev.allDay,
@@ -111,7 +106,8 @@ export function occurrences(ev, from, to) {
 			link: "",
 			color: ev.color,
 			alerts: ev.alerts,
-			repeats: !!ev.repeat,
+			repeats: !!ev.rule,
+			day: startDay,
 			path: ev.path,
 		};
 		return o;
@@ -121,18 +117,18 @@ export function occurrences(ev, from, to) {
 		const e = o.allDay ? day(o.end) : new Date(o.end);
 		return s < to && (e > from || (+e === +s && s >= from));
 	};
-	if (!ev.repeat) { const o = make(firstDay); return overlaps(o) ? [o] : []; }
+	if (!ev.rule) { const o = make(firstDay); return overlaps(o) ? [o] : []; }
 
 	const out = [];
 	const skip = new Set(ev.skip);
-	// Jump close to `from` for daily and weekly, rather than walking from the start.
-	const step = ev.repeat === "daily" ? 1 : ev.repeat === "weekly" ? 7 : 0;
-	let n = step ? Math.max(0, Math.floor((from - day(firstDay)) / 864e5 / step) - spanDays - 1) : 0;
-	for (let guard = 0; guard < 5000; guard++, n++) {
-		const d = shiftDay(firstDay, ev.repeat, n);
-		if (d >= to) break;
-		const key = dayKey(d);
-		if (ev.until && key > ev.until) break;
+	let guard = 0;
+	const fromKey = dayKey(from), toKey = dayKey(to);
+	// Daily and weekly rules start close to `from` rather than walking from
+	// the first day, unless they end after so many times (those are counted).
+	const near = ev.times ? "" : plusDays(fromKey, -spanDays - 1);
+	let n = 0;
+	for (const key of ruleDays(ev.rule, firstDay, near)) {
+		if (key > toKey || (ev.until && key > ev.until) || (ev.times && ++n > ev.times) || ++guard > 20000) break;
 		if (skip.has(key)) continue;
 		const o = make(key);
 		if (overlaps(o)) out.push(o);
@@ -142,7 +138,8 @@ export function occurrences(ev, from, to) {
 
 const yamlValue = (s) => (/^[\w .,'()&/-]*$/.test(s) && !/^[\s-]|\s$|^(true|false|null|yes|no|~|none)$/i.test(s) && !/^\d/.test(s) ? s : JSON.stringify(s));
 
-// The note text for the add-event form's body (agenda.formEvent), plus repeat.
+// The note text for the add-event form's body (agenda.formEvent), plus
+// repeat (a rule in words, src/repeatrule.js), and until or times.
 export function eventText(b) {
 	const title = str(b.title);
 	if (!title) throw new Error("Give the event a title");
@@ -158,7 +155,12 @@ export function eventText(b) {
 	if (b.colorId && EVENT_COLORS[b.colorId]) lines.push(`color: ${b.colorId}`);
 	if (b.reminder === "none") lines.push("reminder: none");
 	else if (Number.isInteger(b.reminder) && b.reminder >= 0) lines.push(`reminder: ${b.reminder}`);
-	if (REPEATS.includes(b.repeat)) lines.push(`repeat: ${b.repeat}`);
+	const rule = parseRule(b.repeat);
+	if (rule) {
+		lines.push(`repeat: ${ruleText(rule)}`);
+		if (Number.isInteger(b.times) && b.times > 0) lines.push(`times: ${b.times}`);
+		else if (DATE.test(b.until || "") && b.until >= b.start.slice(0, 10)) lines.push(`until: ${b.until}`);
+	}
 	lines.push("---", "");
 	if (str(b.description)) lines.push(str(b.description), "");
 	return lines.join("\n");
@@ -193,6 +195,23 @@ export function skipDay(text, key) {
 	return lines.join("\n");
 }
 
+// Ends a repeating event before `key`: its until moves to the day before,
+// keeping everything else. Ending it before its first day is the caller's
+// job (that deletes the note).
+export function endBefore(text, key) {
+	const lines = text.split("\n");
+	let close = -1;
+	for (let i = 1; i < lines.length; i++) if (/^(---|\.\.\.)\s*$/.test(lines[i])) { close = i; break; }
+	if (close < 0) return text;
+	const until = plusDays(key, -1);
+	const at = lines.findIndex((l, i) => i > 0 && i < close && /^until\s*:/.test(l));
+	const have = at >= 0 ? str(lines[at].replace(/^until\s*:/, "")).replace(/^["']|["']$/g, "") : "";
+	if (at >= 0 && DATE.test(have) && have <= until) return text; // already ends sooner
+	if (at >= 0) lines[at] = `until: ${until}`;
+	else lines.splice(close, 0, `until: ${until}`);
+	return lines.join("\n");
+}
+
 // The calendar over the notebook. host:
 //   folder()                    -> where event notes live ("_wr1t3r/Calendar/")
 //   notes()                     -> [{path, text}] for every note on this device
@@ -220,10 +239,16 @@ export function notebookCalendar(host) {
 			const first = day(ev.start.slice(0, 10));
 			return occurrences(ev, first, addDays(first, 1))[0] || null;
 		},
-		async deleteEvent(_calendar, id) {
+		// which: "one" (that occurrence of a repeating event), "following"
+		// (that one and every later one) or "all" (the event's note goes).
+		async deleteEvent(_calendar, id, which = "one") {
 			const m = /^(\d{4}-\d{2}-\d{2})\|(.+)$/.exec(id);
-			if (m) await host.write(m[2], (t) => skipDay(t, m[1]));
-			else await host.remove(id);
+			if (!m || which === "all") await host.remove(m ? m[2] : id);
+			else if (which === "following") {
+				const ev = all().find((e) => e.path === m[2]);
+				if (ev && m[1] <= ev.start.slice(0, 10)) await host.remove(m[2]);
+				else await host.write(m[2], (t) => endBefore(t, m[1]));
+			} else await host.write(m[2], (t) => skipDay(t, m[1]));
 			return { deleted: true };
 		},
 	};

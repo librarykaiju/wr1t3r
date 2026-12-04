@@ -8,7 +8,8 @@
 //                                          shown in Google Calendar ->
 //                                          {calendars: [...], events: [...]}
 //   POST /api/calendar/events              {title, start, end, allDay, location,
-//                                          description, reminder, calendarId}
+//                                          description, reminder, calendarId,
+//                                          recurrence: [RRULE line]}
 //                                          -> {event}; calendarId defaults to
 //                                          the main calendar
 //   POST /api/calendar/import              {calendarId, events: [up to 40 of
@@ -17,7 +18,8 @@
 //                                          skips events it already has by uid
 //   DELETE /api/calendar/events?calendar=&id=
 //                                          deletes that event (one occurrence,
-//                                          for a repeating one) -> {deleted: true}
+//                                          for a repeating one; the series id
+//                                          for all of them) -> {deleted: true}
 //
 // Settings: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN
 // (secrets). GOOGLE_TOKEN_URL and GOOGLE_API are only for testing.
@@ -167,6 +169,8 @@ export function slimEvent(e, cal) {
 		link: e.htmlLink || "",
 		color: EVENT_COLORS[e.colorId]?.[1] || cal.backgroundColor || "",
 		alerts: reminders.filter((r) => r.method === "popup").map((r) => r.minutes),
+		repeats: !!e.recurringEventId,
+		series: e.recurringEventId || "",
 	};
 }
 
@@ -210,17 +214,17 @@ export function eventBody(b) {
 	else if (Number.isInteger(b.reminder) && b.reminder >= 0 && b.reminder <= 40320) {
 		out.reminders = { useDefault: false, overrides: [{ method: "popup", minutes: b.reminder }] };
 	}
+	// A repeat rule, as iCalendar lines (src/repeatrule.js rrule).
+	const rec = b.recurrence == null ? [] : b.recurrence;
+	if (!Array.isArray(rec) || rec.length > 10 || !rec.every((l) => typeof l === "string" && l.length < 4000 && /^(RRULE|EXDATE|RDATE)[:;]/.test(l))) throw new HttpError(400, "Bad repeat rule");
+	if (rec.length) out.recurrence = rec;
 	return out;
 }
 
-// An imported event (src/ics.js googleEvent): eventBody plus its uid and
-// repeat rule, which Google takes as iCalendar lines.
+// An imported event (src/ics.js googleEvent): eventBody plus its uid.
 export function importBody(e) {
 	const out = eventBody(e);
 	if (typeof e.uid !== "string" || !e.uid || e.uid.length > 1000) throw new HttpError(400, "The event needs a uid");
 	out.iCalUID = e.uid;
-	const rec = Array.isArray(e.recurrence) ? e.recurrence : [];
-	if (rec.length > 10 || !rec.every((l) => typeof l === "string" && l.length < 4000 && /^(RRULE|EXDATE|RDATE)[:;]/.test(l))) throw new HttpError(400, "Bad repeat rule");
-	if (rec.length) out.recurrence = rec;
 	return out;
 }

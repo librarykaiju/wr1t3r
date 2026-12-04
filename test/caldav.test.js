@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextcloudCalendar, connectCalendar, eventIcs, vtimezone, withoutOccurrence, parseCalendars, REMINDERS_CALENDAR } from "../src/caldav.js";
+import { nextcloudCalendar, connectCalendar, eventIcs, vtimezone, withoutOccurrence, endedBefore, parseCalendars, REMINDERS_CALENDAR } from "../src/caldav.js";
 import { NextcloudError } from "../src/nextcloud.js";
 import { AuthError } from "../src/api.js";
 import { readIcs } from "../src/ics.js";
@@ -67,6 +67,30 @@ test("deleting one occurrence of a repeating event leaves the rest", async () =>
 	await c.deleteEvent("personal", before[0].id.split("|")[0]);
 	assert.deepEqual(await week(), []);
 	assert.deepEqual(await c.deleteEvent("personal", before[0].id.split("|")[0]), { deleted: true }, "already gone is fine");
+});
+
+test("deleting an occurrence and the ones after it ends the rule; every one deletes the file", async () => {
+	const { c, dav } = setup();
+	await c.addEvent({ ...formEvent({ title: "Standup", allDay: false, date: "2026-11-02", startTime: "09:00", endTime: "09:15", reminder: "none" }, TZ), repeat: "daily", times: 30 });
+	const week = () => c.events(D("2026-11-02"), D("2026-11-07")).then((r) => r.events);
+	const before = await week();
+	await c.deleteEvent("personal", before[3].id, "following");
+	assert.deepEqual((await week()).map((e) => e.start.slice(0, 10)), ["2026-11-02", "2026-11-03", "2026-11-04"]);
+	assert.doesNotMatch(dav.state.puts.at(-1), /COUNT=/);
+	await c.deleteEvent("personal", before[1].id, "all");
+	assert.deepEqual(await week(), []);
+});
+
+test("an all-day series ended before a day: UNTIL the day before, later changed copies dropped", () => {
+	const ics = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:x", "DTSTART;VALUE=DATE:20261101", "RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=9", "END:VEVENT", "BEGIN:VEVENT", "UID:x", "RECURRENCE-ID;VALUE=DATE:20261129", "DTSTART;VALUE=DATE:20261130", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+	const out = endedBefore(ics, "20261115");
+	assert.match(out, /RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20261114\r\n/);
+	assert.doesNotMatch(out, /RECURRENCE-ID/);
+});
+
+test("richer rules go to Nextcloud as RRULEs", () => {
+	const ics = eventIcs({ title: "Board", allDay: true, start: "2026-12-08", end: "2026-12-08", repeat: "every month on the second Tuesday", until: "2027-06-30" }, { uid: "u", now: new Date(0) });
+	assert.match(ics, /RRULE:FREQ=MONTHLY;BYDAY=2TU;UNTIL=20270630/);
 });
 
 test("deleting an all-day occurrence uses a date EXDATE, and drops a changed copy of it", () => {

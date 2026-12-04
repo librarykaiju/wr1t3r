@@ -19,7 +19,7 @@ import { requester, elements, element, text, cleanEtag, fail, findAccount, Nextc
 import { AuthError } from "./api.js";
 import { readIcs, readTime, zoneWall } from "./ics.js";
 import { EVENT_COLORS, dayKey, addDays } from "./agenda.js";
-import { REPEATS } from "./notecal.js";
+import { parseRule, rrule } from "./repeatrule.js";
 
 const DEFAULT_ALERT = 10; // minutes, for "Calendar default" on a timed event, as notecal.js
 const FALLBACK_COLOR = "#0082c9"; // Nextcloud blue
@@ -163,7 +163,8 @@ export function eventIcs(b, { uid, now = new Date() } = {}) {
 	if (String(b.description || "").trim()) ev.push(`DESCRIPTION:${esc(String(b.description).trim())}`);
 	if (b.colorId && CSS_COLORS[b.colorId]) ev.push(`COLOR:${CSS_COLORS[b.colorId]}`);
 	if (b.transparent) ev.push("TRANSP:TRANSPARENT");
-	if (REPEATS.includes(b.repeat)) ev.push(`RRULE:FREQ=${b.repeat.toUpperCase()}${DATE.test(b.until || "") ? ";UNTIL=" + dateOnly(b.until) : ""}`);
+	const rule = parseRule(b.repeat);
+	if (rule) ev.push(rrule(rule, { until: b.until, times: Number.isInteger(b.times) ? b.times : 0, allDay: !!b.allDay }));
 	for (const r of b.recurrence || []) if (/^(RRULE|EXDATE|RDATE)[:;]/i.test(r)) ev.push(r);
 	const alert = b.reminder === "none" ? null : Number.isInteger(b.reminder) && b.reminder >= 0 ? b.reminder : b.allDay ? null : DEFAULT_ALERT;
 	if (alert != null) ev.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(title)}`, `TRIGGER:${alert ? `-PT${alert}M` : "PT0S"}`, "END:VALARM");
@@ -197,6 +198,45 @@ export function withoutOccurrence(ics, recurrenceValue) {
 			const at = block.findIndex((l) => /^DTSTART[;:]/i.test(l));
 			block.splice(at + 1, 0, allDay ? `EXDATE;VALUE=DATE:${recurrenceValue}` : `EXDATE:${recurrenceValue}`);
 			out.push(...block);
+		}
+		i = j;
+	}
+	return out.filter(Boolean).map(fold).join("\r\n") + "\r\n";
+}
+
+// The .ics text with the repeating event ended before one occurrence: its
+// rule's COUNT or UNTIL becomes an UNTIL just before that occurrence, and
+// changed copies of that occurrence or later ones are dropped.
+export function endedBefore(ics, recurrenceValue) {
+	const lines = String(ics).replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n");
+	const allDay = /^\d{8}$/.test(recurrenceValue);
+	const target = readTime(recurrenceValue, allDay ? { VALUE: "DATE" } : {});
+	if (!target) return ics;
+	// The last moment before it: the day before for all-day events, a
+	// second before in UTC for timed ones.
+	let until;
+	if (allDay) until = dateOnly(dayKey(addDays(dayOf(target.local.slice(0, 10)), -1)));
+	else {
+		const at = new Date(target.local).getTime(); // the wall clock on this device
+		until = utc(new Date(at - 1000));
+	}
+	const out = [];
+	for (let i = 0; i < lines.length; i++) {
+		if (!/^BEGIN:VEVENT\s*$/i.test(lines[i])) { out.push(lines[i]); continue; }
+		let j = i, depth = 0;
+		for (; j < lines.length; j++) {
+			if (/^BEGIN:/i.test(lines[j])) depth++;
+			if (/^END:/i.test(lines[j]) && --depth === 0) break;
+		}
+		const block = lines.slice(i, j + 1);
+		const rid = block.find((l, k) => k && /^RECURRENCE-ID[;:]/i.test(l));
+		if (rid) {
+			const m = /^RECURRENCE-ID((?:;[^:]*)?):(.*)$/i.exec(rid);
+			const params = Object.fromEntries((m?.[1] || "").split(";").filter(Boolean).map((p) => p.split("=")).map(([k, v]) => [k.toUpperCase(), (v || "").replace(/^"|"$/g, "")]));
+			const t = m && readTime(m[2], params)?.local;
+			if (!(t && t >= target.local)) out.push(...block);
+		} else {
+			out.push(...block.map((l) => (/^RRULE:/i.test(l) ? "RRULE:" + l.slice(6).split(";").filter((p) => !/^(UNTIL|COUNT)=/i.test(p)).concat("UNTIL=" + until).join(";") : l)));
 		}
 		i = j;
 	}
@@ -283,11 +323,14 @@ export function nextcloudCalendar({ creds, get = (...a) => fetch(...a), wait } =
 		},
 
 		// One occurrence of a repeating event (id "file.ics|RECURRENCE-ID"),
-		// or the whole event. Already gone counts as deleted.
-		async deleteEvent(calendar, id) {
+		// that one and the ones after it (which "following"), or the whole
+		// event (an id without "|", or which "all"). Already gone counts as
+		// deleted.
+		async deleteEvent(calendar, id, which = "one") {
 			const bar = String(id).indexOf("|");
-			if (bar < 0) {
-				const name = /\.ics$/i.test(id) ? id : fileFor(id);
+			if (bar < 0 || which === "all") {
+				const file = bar < 0 ? id : id.slice(0, bar);
+				const name = /\.ics$/i.test(file) ? file : fileFor(file);
 				const res = await call("DELETE", eventUrl(creds(), calendar, name));
 				if (res.status >= 300 && res.status !== 404 && res.status !== 410) throw await fail(res, "Deleting the event");
 				return { deleted: true };
@@ -298,7 +341,8 @@ export function nextcloudCalendar({ creds, get = (...a) => fetch(...a), wait } =
 				if (got.status === 404 || got.status === 410) return { deleted: true };
 				if (!got.ok) throw await fail(got, "Opening the event");
 				const etag = cleanEtag(got.headers.get("ETag"));
-				const res = await put(calendar, name, withoutOccurrence(await got.text(), rid), etag ? { "If-Match": `"${etag}"` } : {});
+				const ics = await got.text();
+				const res = await put(calendar, name, which === "following" ? endedBefore(ics, rid) : withoutOccurrence(ics, rid), etag ? { "If-Match": `"${etag}"` } : {});
 				if (res.status === 412 && tries < 2) continue; // changed in between: read it again
 				if (res.status >= 300) throw await fail(res, "Deleting the occurrence");
 				return { deleted: true };
