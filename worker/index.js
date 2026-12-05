@@ -74,7 +74,9 @@
 //                                  only this: making a new note (If-None-Match: *) inside
 //                                  ARTICLES_FOLDER (default docs/articles/). Reader's Save
 //                                  writes each saved article there (librarykaiju/reader,
-//                                  "Saved articles in wr1t3r")
+//                                  "Saved articles in wr1t3r"). TRANSCRIPTS_TOKEN opens the
+//                                  same inside TRANSCRIPTS_FOLDER (default docs/transcripts/),
+//                                  for video transcripts made at home (Reader's adfinder/)
 
 import { r2Backend } from "./r2.js";
 import { githubBackend } from "./github.js";
@@ -109,8 +111,9 @@ export default {
 		if (!url.pathname.startsWith("/api/")) return env.ASSETS ? env.ASSETS.fetch(request) : json({ error: "Not found" }, 404);
 		const health = url.pathname === "/api/health" && request.method === "POST";
 		const capturing = url.pathname === "/api/capture" && request.method === "POST";
-		const article = isArticleWrite(request, url, env);
-		if (!(await authorized(request, env.WR1T3R_TOKEN)) && !(health && (await authorized(request, env.HEALTH_TOKEN))) && !(capturing && (await authorized(request, env.CAPTURE_TOKEN))) && !(article && (await authorized(request, env.ARTICLES_TOKEN)))) return json({ error: "Unauthorized" }, 401);
+		const article = isNewNoteIn(request, url, env.ARTICLES_FOLDER || ARTICLES_FOLDER);
+		const transcript = isNewNoteIn(request, url, env.TRANSCRIPTS_FOLDER || TRANSCRIPTS_FOLDER);
+		if (!(await authorized(request, env.WR1T3R_TOKEN)) && !(health && (await authorized(request, env.HEALTH_TOKEN))) && !(capturing && (await authorized(request, env.CAPTURE_TOKEN))) && !(article && (await authorized(request, env.ARTICLES_TOKEN))) && !(transcript && (await authorized(request, env.TRANSCRIPTS_TOKEN)))) return json({ error: "Unauthorized" }, 401);
 		try {
 			if (url.pathname === "/api/fetch" && request.method === "GET") return await proxyFetch(url.searchParams.get("url"), env);
 			const feed = await feedApi(request, env, url);
@@ -159,10 +162,13 @@ export default {
 
 // A new note inside ARTICLES_FOLDER, the one thing ARTICLES_TOKEN opens: a
 // create (never a replace or a delete), so Reader can only add articles.
+// TRANSCRIPTS_TOKEN is the same for TRANSCRIPTS_FOLDER: the homelab's
+// transcriber (Reader's adfinder/) adds a note for each video transcribed.
 const ARTICLES_FOLDER = "docs/articles/";
-function isArticleWrite(request, url, env) {
+const TRANSCRIPTS_FOLDER = "docs/transcripts/";
+function isNewNoteIn(request, url, folderSetting) {
 	if (url.pathname !== "/api/file" || request.method !== "PUT" || request.headers.get("If-None-Match") !== "*" || request.headers.has("If-Match")) return false;
-	let folder = String(env.ARTICLES_FOLDER || ARTICLES_FOLDER).trim().replace(/^\/+/, "");
+	let folder = String(folderSetting).trim().replace(/^\/+/, "");
 	if (!folder.endsWith("/")) folder += "/";
 	const path = url.searchParams.get("path") || "";
 	return folder !== "/" && path.startsWith(folder) && isNotePath(path);

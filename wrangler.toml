@@ -22,6 +22,9 @@ EXCLUDE = "_includes/,content/404.md"
 # Where Reader's saved articles go (ARTICLES_TOKEN opens only this folder);
 # the same as Reader's ARTICLES_FOLDER.
 ARTICLES_FOLDER = "content/docs/articles"
+# Where video transcripts made at home go (TRANSCRIPTS_TOKEN opens only this
+# folder; Reader's adfinder/ writes them).
+TRANSCRIPTS_FOLDER = "content/docs/transcripts"
 # The whole bucket is copied hourly into this folder at the top of Google
 # Drive (worker/backup.js); remove the line to stop. Uses the Google sign-in
 # below, which needs the Drive scope.
