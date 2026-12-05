@@ -6,6 +6,18 @@
 import { mediaNote, mediaNoteName } from "./medianote.js";
 import { logInfo } from "./cmdlog.js";
 
+// What to say when a search fails. A 429 is the service saying we've searched
+// too much for now; that and an outage pass, so say to wait rather than
+// passing on "itunes.apple.com answered 429".
+export function searchTrouble(e, blank) {
+	const msg = String(e?.message || e || "");
+	const or = blank ? ", or start a blank log below" : "";
+	if (/answered 429\b/.test(msg)) return `The search services are busy right now (too many searches in a short time). Wait a minute and try again${or}.`;
+	if (/answered 5\d\d\b/.test(msg)) return `The search services aren't answering right now. Try again in a few minutes${or}.`;
+	if (/failed to fetch|networkerror|load failed/i.test(msg)) return `Couldn't reach the search services. Check your connection and try again${or}.`;
+	return "Search failed: " + msg;
+}
+
 // The search dialog. search(q) resolves to [{title, subtitle, thumbnailUrl}];
 // resolves to the chosen result, or null when closed.
 // blank: a label for a button that skips the search (resolves { blank: true }).
@@ -72,7 +84,7 @@ export function searchDialog(title, search, { blank = null } = {}) {
 				if (wrap.isConnected) draw();
 			} catch (e) {
 				results = [];
-				if (wrap.isConnected) note("Search failed: " + e.message);
+				if (wrap.isConnected) note(searchTrouble(e, blank));
 			}
 			busy = false;
 		};
