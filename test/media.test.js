@@ -333,6 +333,48 @@ test("a podcast needs nothing past the search", async () => {
 	} finally { web.restore(); }
 });
 
+test("podcast search falls back to fyyd when Apple keeps answering 429", async () => {
+	const { RETRY_WAITS } = await import("../worker/media.js");
+	const waits = [...RETRY_WAITS];
+	RETRY_WAITS.fill(0);
+	const web = fakeWeb([
+		[host("api.fyyd.de", "/0.2/search/podcast"), { status: 1, data: [{
+			title: "Critical Magic Theory", author: "Two Hosts", imgURL: "https://img.fyyd.de/pd/layout/1.jpg",
+			thumbImageURL: "https://img.fyyd.de/pd/thumbs/1.jpg", htmlURL: "https://example.com/cmt", categories: [3],
+		}] }],
+	]);
+	// Responses can only be read once; hand out a fresh 429 each time.
+	const real = globalThis.fetch;
+	globalThis.fetch = (url, init) => (new URL(url).hostname === "itunes.apple.com" ? Promise.resolve(new Response("{}", { status: 429 })) : real(url, init));
+	try {
+		const e = { WR1T3R_TOKEN: "t" };
+		const s = await (await call(e, "/api/media/search?kind=podcast&q=" + encodeURIComponent("Critical magic theory"))).json();
+		assert.deepEqual(s.results.map((r) => [r.title, r.subtitle, r.thumbnailUrl]), [["Critical Magic Theory", "Two Hosts", "https://img.fyyd.de/pd/thumbs/1.jpg"]]);
+		const n = await (await post(e, "/api/media/note", { kind: "podcast", ref: s.results[0].ref, today: "2026-12-05" })).json();
+		assert.equal(n.fields.coverImage, "https://img.fyyd.de/pd/layout/1.jpg");
+		assert.equal(n.fields.externalUrl, "https://example.com/cmt");
+		assert.deepEqual(n.fields.genre, ["Podcasts"]);
+		assert.equal(web.seen.filter((x) => x.url.includes("api.fyyd.de")).length, 1);
+
+		web.seen.length = 0;
+		await (await call(e, "/api/media/search?kind=podcast&apple=page&q=serial")).json();
+		assert.ok(web.seen.every((x) => !x.url.includes("itunes.apple.com")), "apple=page: the page asked Apple, so the Worker doesn't");
+	} finally { globalThis.fetch = real; web.restore(); RETRY_WAITS.splice(0, RETRY_WAITS.length, ...waits); }
+});
+
+test("podcast search says why when both directories fail", async () => {
+	const { RETRY_WAITS } = await import("../worker/media.js");
+	const waits = [...RETRY_WAITS];
+	RETRY_WAITS.fill(0);
+	const real = globalThis.fetch;
+	globalThis.fetch = async (url) => new Response("{}", { status: new URL(url).hostname === "itunes.apple.com" ? 429 : 503 });
+	try {
+		const res = await call({ WR1T3R_TOKEN: "t" }, "/api/media/search?kind=podcast&q=serial");
+		assert.equal(res.status, 502);
+		assert.match((await res.json()).error, /itunes\.apple\.com answered 429/);
+	} finally { globalThis.fetch = real; RETRY_WAITS.splice(0, RETRY_WAITS.length, ...waits); }
+});
+
 test("searches forgive punctuation and case", async () => {
 	const { queryVariants, forgiving } = await import("../worker/media.js");
 	assert.deepEqual(queryVariants("Spider-man: Brand New Day"), ["Spider-man: Brand New Day", "Spider man Brand New Day", "spider man brand new day"]);

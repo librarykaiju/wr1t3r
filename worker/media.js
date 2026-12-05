@@ -37,7 +37,7 @@
 //   MEDIA_MOVIE_FOLDER, MEDIA_BOOK_FOLDER, MEDIA_MUSIC_FOLDER, MEDIA_GAME_FOLDER,
 //   MEDIA_PODCAST_FOLDER  where new notes go (vault paths; comics go with books)
 // Books (Open Library and Apple Books), music (MusicBrainz, Cover Art Archive, iTunes), anime
-// (AniList, with MyAnimeList's art through Jikan) and podcasts (iTunes) need
+// (AniList, with MyAnimeList's art through Jikan) and podcasts (iTunes, then fyyd) need
 // no key. Movie and TV posters also come from iTunes when it has the title.
 //
 // With no Worker (a Dropbox device), the page runs this same code itself
@@ -584,6 +584,54 @@ function podcastGenres(primary, genres) {
 	return g.length ? g : primary ? [primary] : ["Podcasts"];
 }
 
+// Podcasts from Apple, for the Worker and the page alike. Apple answers
+// Cloudflare's shared addresses with 429s often, and anyone's when they search
+// a lot; one more try after a pause gets past a short burst.
+export const applePodcastSearch = (q) => forgiving(q, (v) => retry429(() => applePodcasts(v)));
+
+async function applePodcasts(v) {
+	const data = await getJSON("https://itunes.apple.com/search?" + new URLSearchParams({ term: v, media: "podcast", entity: "podcast", limit: "10" }));
+	return (data.results || []).filter((p) => p.collectionName).map((p) => {
+		const title = decodeEntities(p.collectionName), creator = decodeEntities(p.artistName || "");
+		return {
+			title, subtitle: creator, thumbnailUrl: httpsUrl(p.artworkUrl100) || undefined,
+			ref: {
+				title, creator,
+				artworkUrl: bigArtwork(p.artworkUrl600 || p.artworkUrl100), collectionViewUrl: p.collectionViewUrl || "",
+				genre: podcastGenres(p.primaryGenreName, p.genres),
+			},
+		};
+	});
+}
+
+// fyyd.de, a free podcast directory that needs no key: the fallback when
+// Apple won't answer.
+export const fyydPodcastSearch = (q) => forgiving(q, fyydPodcasts);
+
+async function fyydPodcasts(v) {
+	const data = await getJSON("https://api.fyyd.de/0.2/search/podcast?" + new URLSearchParams({ term: v, count: "10" }));
+	return (Array.isArray(data?.data) ? data.data : []).filter((p) => p && p.title).map((p) => {
+		const title = decodeEntities(String(p.title)), creator = decodeEntities(String(p.author || ""));
+		const art = httpsUrl(p.imgURL || p.layoutImageURL || "");
+		return {
+			title, subtitle: creator, thumbnailUrl: httpsUrl(p.thumbImageURL || p.smallImageURL || "") || art || undefined,
+			ref: { title, creator, artworkUrl: art, collectionViewUrl: httpsUrl(p.htmlURL || "") || httpsUrl(p.url_fyyd || ""), genre: ["Podcasts"] },
+		};
+	});
+}
+
+// Runs fn again after a pause when the service answered 429 (too many
+// requests), up to twice; any other failure, or a third 429, goes through.
+export const RETRY_WAITS = [700, 1500];
+export async function retry429(fn, waits = RETRY_WAITS) {
+	for (let i = 0; ; i++) {
+		try { return await fn(); } catch (e) {
+			if (e?.upstream !== 429 || i >= waits.length) throw e;
+			await new Promise((r) => setTimeout(r, waits[i]));
+		}
+	}
+}
+
 // ---- the three calls, per kind -------------------------------------------------------
 
 const SEARCH = {
@@ -656,18 +704,18 @@ const SEARCH = {
 		})));
 		return found.length ? found : wiki();
 	},
-	async podcast(env, q) {
-		return forgiving(q, async (v) => {
-			const data = await getJSON("https://itunes.apple.com/search?" + new URLSearchParams({ term: v, media: "podcast", entity: "podcast", limit: "10" }));
-			return (data.results || []).map((p) => ({
-				title: p.collectionName || "", subtitle: p.artistName || "", thumbnailUrl: p.artworkUrl100,
-				ref: {
-					title: p.collectionName || "", creator: p.artistName || "",
-					artworkUrl: bigArtwork(p.artworkUrl600 || p.artworkUrl100), collectionViewUrl: p.collectionViewUrl || "",
-					genre: podcastGenres(p.primaryGenreName, p.genres),
-				},
-			}));
-		});
+	// Apple first (it has nearly every show), then fyyd when Apple turns the
+	// search away or finds nothing. apple=page: the page asked Apple itself
+	// (src/api.js podcastSearch), so only fyyd here.
+	async podcast(env, q, { apple = true } = {}) {
+		let failed = null;
+		if (apple) {
+			const found = await applePodcastSearch(q).catch((e) => { failed = e; return []; });
+			if (found.length) return found;
+		}
+		const more = await fyydPodcastSearch(q).catch((e) => { failed ??= e; return []; });
+		if (!more.length && failed) throw failed;
+		return more;
 	},
 };
 

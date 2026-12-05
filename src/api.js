@@ -127,6 +127,31 @@ async function bookSearch(q) {
 	return mergeBooks(q, lists);
 }
 
+// Podcast search: the page asks Apple itself (same reason as books), and
+// only when Apple turns it away or finds nothing does it ask the Worker,
+// which searches fyyd instead. Answers are kept for the session, so
+// searching the same thing again costs Apple nothing.
+const podcastsFound = new Map();
+async function podcastSearch(q) {
+	const key = q.trim().toLowerCase();
+	if (podcastsFound.has(key)) return podcastsFound.get(key);
+	const media = await import("../worker/media.js");
+	const apple = await media.applePodcastSearch(q).catch((e) => e);
+	let found = Array.isArray(apple) ? apple : [];
+	if (!found.length) {
+		const worker = await call("/api/media/search?" + new URLSearchParams({ kind: "podcast", q, apple: "page" })).then(jsonOrThrow).then((d) => d.results, (e) => e);
+		if (worker instanceof AuthError) throw worker;
+		if (Array.isArray(worker)) found = worker;
+		// Nothing found and a source failed: say so (Apple's reason first).
+		if (!found.length && (!Array.isArray(apple) || !Array.isArray(worker))) throw Array.isArray(apple) ? worker : apple;
+	}
+	if (found.length) {
+		if (podcastsFound.size >= 50) podcastsFound.delete(podcastsFound.keys().next().value);
+		podcastsFound.set(key, found);
+	}
+	return found;
+}
+
 export const api = {
 	// 16 kHz mono WAV -> { duration, segments } (src/transcript.js).
 	async transcribe(wav) {
@@ -194,6 +219,7 @@ export const api = {
 	},
 	async mediaSearch(kind, q) {
 		if (kind === "book") return bookSearch(q);
+		if (kind === "podcast") return podcastSearch(q);
 		return (await jsonOrThrow(await call("/api/media/search?" + new URLSearchParams({ kind, q })))).results;
 	},
 	async mediaCovers(kind, ref) {
