@@ -186,6 +186,19 @@ test("POST /api/capture also takes CAPTURE_TOKEN, which opens nothing else", asy
 	assert.equal(health.status, 401);
 });
 
+test("PUT /api/file also takes TRANSCRIPTS_TOKEN, only to make a new note in docs/transcripts/", async () => {
+	const e = { WR1T3R_TOKEN: "t", ARTICLES_TOKEN: "a", TRANSCRIPTS_TOKEN: "v", VAULT: fakeBucket({ "docs/transcripts/old.md": "old" }) };
+	const put = (path, headers = { "If-None-Match": "*" }, token = "v") =>
+		worker.fetch(new Request("https://w/api/file?path=" + encodeURIComponent(path), { method: "PUT", body: "# T", headers: { Authorization: "Bearer " + token, ...headers } }), e);
+	assert.equal((await put("docs/transcripts/2026-12-05 A talk.md")).status, 200);
+	assert.equal((await put("docs/transcripts/old.md", { "If-Match": "e-docs/transcripts/old.md" })).status, 401, "no replacing");
+	assert.equal((await put("docs/articles/x.md")).status, 401, "not the articles folder");
+	assert.equal((await put("docs/transcripts/y.md", undefined, "a")).status, 401, "ARTICLES_TOKEN doesn't open it");
+	const moved = { ...e, TRANSCRIPTS_FOLDER: "content/docs/transcripts" };
+	const r = await worker.fetch(new Request("https://w/api/file?path=" + encodeURIComponent("content/docs/transcripts/z.md"), { method: "PUT", body: "z", headers: { Authorization: "Bearer v", "If-None-Match": "*" } }), moved);
+	assert.equal(r.status, 200, "TRANSCRIPTS_FOLDER moves it");
+});
+
 test("PUT /api/file also takes ARTICLES_TOKEN, only to make a new note in docs/articles/", async () => {
 	const e = { WR1T3R_TOKEN: "t", ARTICLES_TOKEN: "a", VAULT: fakeBucket({ "docs/articles/old.md": "old", "content/a.md": "A" }) };
 	const put = (path, headers = { "If-None-Match": "*" }, token = "a") =>
