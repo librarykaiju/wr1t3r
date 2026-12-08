@@ -223,3 +223,19 @@ export const listNestKeymap = [
 	{ key: "Tab", run: nestItem, shift: unnestItem },
 	{ key: "Enter", run: continueOutline },
 ];
+
+// Markdown reads a bare "-" under a line of text as that line's heading
+// underline, so the empty bullet Tab or Enter makes under a list item would
+// turn the item above into a heading until you typed something. Inside a
+// list item, a lone "-", "+" or "*" starts a nested item instead. Outside
+// lists, "Title" over "-" is still a heading.
+export const emptyNestedItem = {
+	parseBlock: [{
+		name: "EmptyNestedItem",
+		parse: () => false,
+		endLeaf(cx, line) {
+			return line.depth === cx.depth && cx.depth > 0 && cx.parentType().name === "ListItem" &&
+				/^[-+*][ \t]*$/.test(line.text.slice(line.pos));
+		},
+	}],
+};
