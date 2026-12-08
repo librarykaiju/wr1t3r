@@ -5,6 +5,7 @@
 
 import { EditorSelection } from "@codemirror/state";
 import { indentMore, indentLess, deleteLine } from "@codemirror/commands";
+import { nestItem, unnestItem } from "./listnest.js";
 import { doneStampChanges } from "./tasks.js";
 
 // Wraps each selection in mark, or takes the mark off when it's already there
@@ -94,8 +95,8 @@ export const EDIT_ACTIONS = {
 	"Inline code": edit((s) => toggleMark(s, "`")),
 	"Link": edit(insertLink),
 	"Task": edit(cycleCheckbox),
-	"Indent": (view) => indentMore(view),
-	"Outdent": (view) => indentLess(view),
+	"Indent": (view) => nestItem(view) || indentMore(view),
+	"Outdent": (view) => unnestItem(view) || indentLess(view),
 	"Delete line": (view) => !view.state.readOnly && deleteLine(view),
 };
 

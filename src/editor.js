@@ -27,6 +27,7 @@ import { vaultHost, notePath, vaultChanged } from "./vault.js";
 import { backlinks } from "./backlinks.js";
 import { linkSource } from "./linkcomplete.js";
 import { tableKeymap, tableStyle } from "./table.js";
+import { listNestKeymap } from "./listnest.js";
 import { blockStyle } from "./blocks.js";
 import { selectionFit } from "./selectionfit.js";
 import { dueDates } from "./due.js";
@@ -178,6 +179,7 @@ export function createEditor(parent, { onChange, onUpdate, onLink, vault }) {
 		highlightSelectionMatches(),
 		indentUnit.of("\t"),
 		Prec.high(keymap.of(tableKeymap)),
+		Prec.highest(keymap.of(listNestKeymap)),
 		tableCalc,
 		frontmatterStyle,
 		look,
