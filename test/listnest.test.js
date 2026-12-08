@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { EditorState } from "@codemirror/state";
 import { markdown, markdownLanguage, insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
 import { ensureSyntaxTree } from "@codemirror/language";
-import { nestItem, unnestItem, continueOutline, parseItem } from "../src/listnest.js";
+import { nestItem, unnestItem, continueOutline, parseItem, emptyNestedItem } from "../src/listnest.js";
+import { syntaxTree } from "@codemirror/language";
 
 // "|" marks the cursor.
 const stateOf = (doc) => {
 	const at = doc.indexOf("|");
-	const s = EditorState.create({ doc: doc.replace("|", ""), selection: { anchor: at }, extensions: markdown({ base: markdownLanguage }) });
+	const s = EditorState.create({ doc: doc.replace("|", ""), selection: { anchor: at }, extensions: markdown({ base: markdownLanguage, extensions: [emptyNestedItem] }) });
 	ensureSyntaxTree(s, 1e9);
 	return s;
 };
@@ -80,4 +81,22 @@ test("parseItem", () => {
 	assert.deepEqual(parseItem("\tb) Milk"), { indent: "\t", col: 4, bullet: null, mark: "b", close: ")", space: " ", rest: "Milk" });
 	assert.equal(parseItem("Dr. Who"), null);
 	assert.equal(parseItem("e.g. this"), null);
+});
+
+const nodes = (doc) => {
+	const s = stateOf(doc + "|");
+	const out = [];
+	syntaxTree(s).iterate({ enter: (n) => { out.push(n.name); } });
+	return out;
+};
+
+test("an empty bullet under a list item is a nested item, not a heading underline", () => {
+	const doc = "## Learning\n1. Kinda love this guy.\n\t- ";
+	assert.ok(!nodes(doc).includes("SetextHeading2"));
+	assert.equal(nodes(doc).filter((n) => n === "ListItem").length, 2);
+	assert.ok(!nodes("- Eggs\n\t-").includes("SetextHeading2"));
+	// Outside lists, a "-" underline is still a heading.
+	assert.ok(nodes("Title\n-").includes("SetextHeading2"));
+	assert.ok(nodes("Title\n---").includes("SetextHeading2"));
+	assert.ok(nodes("1. Item\n\t---").includes("SetextHeading2") || nodes("1. Item\n\t---").includes("HorizontalRule"));
 });

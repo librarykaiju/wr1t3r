@@ -27,7 +27,7 @@ import { vaultHost, notePath, vaultChanged } from "./vault.js";
 import { backlinks } from "./backlinks.js";
 import { linkSource } from "./linkcomplete.js";
 import { tableKeymap, tableStyle } from "./table.js";
-import { listNestKeymap } from "./listnest.js";
+import { listNestKeymap, emptyNestedItem } from "./listnest.js";
 import { blockStyle } from "./blocks.js";
 import { selectionFit } from "./selectionfit.js";
 import { dueDates } from "./due.js";
@@ -145,7 +145,7 @@ export function createEditor(parent, { onChange, onUpdate, onLink, vault }) {
 		tableStyle,
 		blockStyle,
 		dueDates,
-		yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }),
+		yamlFrontmatter({ content: markdown({ base: markdownLanguage, extensions: [emptyNestedItem] }) }),
 		syntaxHighlighting(style),
 		marks(/\[\[[^\]\n]+\]\]/g, "md-wikilink"),
 		marks(/==[^=\n]+==/g, "md-highlight"),
