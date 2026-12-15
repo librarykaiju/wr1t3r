@@ -358,9 +358,15 @@ const typesChanged = StateEffect.define();
 export const boxCover = Facet.define({ combine: (v) => v[0] || null });
 
 // Where to put the focus once the box is drawn again: { key, part } per view.
+// Call it before the dispatch that redraws the box (the redraw happens inside
+// the dispatch). A wish the next frame finds untaken (the dispatch changed
+// nothing the box shows) is dropped, so a later redraw, from typing in
+// another property, can't pull the focus back to this one.
 const pendingFocus = new WeakMap();
 function focusLater(view, key, part = "value") {
-	pendingFocus.set(view, { key, part });
+	const want = { key, part };
+	pendingFocus.set(view, want);
+	requestAnimationFrame(() => { if (pendingFocus.get(view) === want) pendingFocus.delete(view); });
 }
 function takeFocus(view, dom) {
 	const want = pendingFocus.get(view);
@@ -657,8 +663,8 @@ function pillsDOM(view, r, readOnly) {
 	const change = (fn) => {
 		const now = rowNamed(view.state, r.key);
 		if (!now) return;
-		edit(view, setEdit(now, fn(now.type === "list" || now.type === "tags" ? itemsOf(now) : [])));
 		focusLater(view, r.key);
+		edit(view, setEdit(now, fn(now.type === "list" || now.type === "tags" ? itemsOf(now) : [])));
 	};
 	r.items.forEach((t, i) => {
 		const pill = el("span", `md-tag md-tag-${tagHue(t)}`, t);
@@ -750,8 +756,8 @@ function rowsNow(state) {
 // Moves a property above the one named before (null: to the bottom).
 function moveRow(view, key, before) {
 	const change = moveEdit(view.state.doc, rowsNow(view.state), key, before);
-	if (change.length) edit(view, change);
 	focusLater(view, key);
+	if (change.length) edit(view, change);
 }
 
 // Dragging a property's name up or down moves it there (a mouse or pen; on a
@@ -826,8 +832,8 @@ function setType(view, key, type) {
 	chooseType(view, key, type);
 	if (!r) return;
 	const change = r.type === type ? null : convertEdit(r, type);
-	view.dispatch({ ...(change && !view.state.readOnly ? { changes: change, userEvent: "input.property" } : {}), effects: typesChanged.of(null) });
 	focusLater(view, key);
+	view.dispatch({ ...(change && !view.state.readOnly ? { changes: change, userEvent: "input.property" } : {}), effects: typesChanged.of(null) });
 }
 
 // Turns the name into a box; Enter renames, Escape doesn't.
@@ -851,7 +857,7 @@ function renameRow(view, key) {
 		const problem = save && r && name !== key ? keyProblem(name, readRows(view.state.doc, fm), key) : null;
 		if (problem) { done = false; input.setCustomValidity(problem); input.reportValidity(); return; }
 		input.replaceWith(btn);
-		if (save && r && name !== key) { edit(view, renameEdit(view.state.doc, r, name)); focusLater(view, name); }
+		if (save && r && name !== key) { focusLater(view, name); edit(view, renameEdit(view.state.doc, r, name)); }
 	};
 	input.addEventListener("keydown", (e) => {
 		if (e.key === "Enter") { e.preventDefault(); finish(true); }
