@@ -759,6 +759,11 @@ main:not(.has-note) #panes { display: none; }
 :is(#editor, #refView) .md-image img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
 :is(#editor, #refView) .md-mixtape iframe { display: block; width: 100%; max-width: 760px; aspect-ratio: 16 / 7.5; min-height: 300px; border: 0; }
 @media (max-width: 600px) { :is(#editor, #refView) .md-mixtape iframe { aspect-ratio: 5 / 7; } }
+/* A portrait video: the narrow, tall deck the post shows (brandonj.ink's
+   .tape-embed--tall), its screen's width less 66px of deck edges times --ar
+   (height over width), plus 214px of label, keys and speaker grill. */
+:is(#editor, #refView) .md-mixtape--tall { container-type: inline-size; }
+:is(#editor, #refView) .md-mixtape--tall iframe { width: min(100%, 340px); aspect-ratio: auto; min-height: 0; height: calc(var(--ar, 1.7778) * (min(100cqw, 340px) - 66px) + 214px); }
 :is(#editor, #refView) .md-image-note { font-family: var(--sans, sans-serif); font-size: 0.8em; color: var(--mark); border: 1px dashed var(--mark); border-radius: 6px; padding: 0.6em 0.8em; display: inline-block; }
 .md-inline-note { font-size: 0.9em !important; }
 .md-blockid { color: var(--mark); font-family: var(--mono); font-size: 0.75em; }
