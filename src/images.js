@@ -4,14 +4,31 @@
 // ![alt|300](url) or ![[photo.png|300]] is 300px wide, |300x200 sets both.
 // Web images load from their own sites (no referrer is sent). Vault files come
 // through the Worker (src/attachments.js): images drawn, audio and video with
-// player controls, PDFs as a card that opens them.
+// player controls, PDFs as a card that opens them. A web address in an embed,
+// ![[https://.../clip.mov]], is drawn like ![](https://...): a web image, or a
+// web audio or video file with player controls. In the personal build a line
+// holding nothing else plays in the site's tape deck instead (src/mixtape.js,
+// which sets webMediaElsewhere).
 
-import { StateField, RangeSetBuilder } from "@codemirror/state";
+import { StateField, RangeSetBuilder, Facet } from "@codemirror/state";
 import { EditorView, Decoration, WidgetType } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
 import { vaultHost, notePath, vaultChanged } from "./vault.js";
 import { attachmentKind } from "./attachments.js";
 import { attachmentType } from "./paths.js";
+
+// True when something else (src/mixtape.js) draws a web audio or video file
+// that stands alone on its line.
+export const webMediaElsewhere = Facet.define({ combine: (v) => v.some(Boolean) });
+
+const WEB = /^https?:\/\//i;
+// "video" or "audio" for a web address naming such a file, else null.
+export function webMediaKind(url) {
+	let path = "";
+	try { path = new URL(url).pathname; } catch { return null; }
+	const kind = attachmentKind(decodeURIComponent(path).split("/").pop() || "");
+	return kind === "video" || kind === "audio" ? kind : null;
+}
 
 const WIKI_EMBED = /!\[\[([^\]\n|#]+)(?:#[^\]\n|]*)?(?:\|([^\]\n]*))?\]\]/g;
 const CODE = /^(InlineCode|CodeText|FencedCode|CodeBlock|Comment)$/;
@@ -35,7 +52,14 @@ export function imagesIn(state) {
 		const line = state.doc.line(n);
 		if (!line.text.includes("![[")) continue;
 		for (const m of line.text.matchAll(WIKI_EMBED)) {
-			if (!attachmentType(m[1].trim()) || inCode(state, line.from + m.index)) continue;
+			if (inCode(state, line.from + m.index)) continue;
+			const name = m[1].trim();
+			if (WEB.test(name)) {
+				// a web address, drawn like ![](url); web images need https
+				if (webMediaKind(name) || /^https:/i.test(name)) out.push({ line: line.to, url: name, ...imageSize("|" + (m[2] ?? "")), alt: (m[2] ?? "").replace(/\|?\d+(?:x\d+)?$/, "").trim() || name, from: line.from + m.index, lone: line.text.trim() === m[0] });
+				continue;
+			}
+			if (!attachmentType(name)) continue;
 			out.push({ line: line.to, name: m[1].trim(), ...imageSize("|" + (m[2] ?? "")), alt: m[1].trim(), from: line.from + m.index });
 		}
 	}
@@ -47,7 +71,9 @@ export function imagesIn(state) {
 			const url = state.sliceDoc(u.from, u.to).replace(/^<|>$/g, "");
 			const marks = n.node.getChildren("LinkMark");
 			const alt = marks.length >= 2 ? state.sliceDoc(marks[0].to, marks[1].from) : "";
-			if (/^https:\/\//i.test(url)) out.push({ line: state.doc.lineAt(n.to).to, url, ...imageSize(alt), from: n.from });
+			const lineText = state.doc.lineAt(n.to).text.trim();
+			const lone = lineText === state.sliceDoc(n.from, n.to);
+			if (/^https:\/\//i.test(url) || (WEB.test(url) && webMediaKind(url))) out.push({ line: state.doc.lineAt(n.to).to, url, ...imageSize(alt), from: n.from, lone });
 			else if (!/^[a-z][\w+.-]*:|^\/\//i.test(url) && attachmentType(url.split(/[?#]/)[0])) out.push({ line: state.doc.lineAt(n.to).to, name: url.split(/[?#]/)[0], ...imageSize(alt), from: n.from });
 			return false;
 		},
@@ -73,6 +99,25 @@ class ImageWidget extends WidgetType {
 		if (this.img.name != null) return this.vaultDOM(view);
 		const wrap = document.createElement("div");
 		wrap.className = "md-image";
+		const media = webMediaKind(this.img.url);
+		if (media) {
+			// a web audio or video file: the browser's own player
+			wrap.classList.add("md-attachment");
+			const el = document.createElement(media);
+			el.controls = true;
+			el.preload = "metadata";
+			el.src = this.img.url;
+			el.title = this.img.alt;
+			if (this.img.width) el.width = this.img.width;
+			if (this.img.height) el.height = this.img.height;
+			el.addEventListener("loadedmetadata", () => view.requestMeasure());
+			el.addEventListener("error", () => {
+				brokenNote(wrap, navigator.onLine ? "This file didn't load" : "Not shown offline");
+				view.requestMeasure();
+			});
+			wrap.append(el);
+			return wrap;
+		}
 		const img = document.createElement("img");
 		img.src = this.img.url;
 		img.alt = this.img.alt;
@@ -133,7 +178,9 @@ function build(state) {
 	const b = new RangeSetBuilder();
 	const host = state.facet(vaultHost);
 	const files = host?.attachments ? host.attachments() : [];
+	const elsewhere = state.facet(webMediaElsewhere);
 	for (const img of imagesIn(state)) {
+		if (elsewhere && img.url && img.lone && webMediaKind(img.url)) continue;
 		if (img.name != null) {
 			if (!host?.attachments) continue;
 			const path = host.resolveAttachment(img.name, state.facet(notePath));
