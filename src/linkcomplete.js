@@ -16,7 +16,12 @@ export function linkText(path, fromPath, paths) {
 	return path.replace(/\.md$/i, "");
 }
 
-const closing = (state, pos) => (state.sliceDoc(pos, pos + 2) === "]]" ? "" : "]]");
+// Writes text in place of [f, to) and closes the link with "]]" unless it's
+// already closed (as auto-close brackets leaves it), the cursor after "]]" either way.
+function pick(view, f, to, text) {
+	const insert = text + (view.state.sliceDoc(to, to + 2) === "]]" ? "" : "]]");
+	view.dispatch({ changes: { from: f, to, insert }, selection: { anchor: f + text.length + 2 } });
+}
 
 export function linkSource(context) {
 	const host = context.state.facet(vaultHost);
@@ -38,10 +43,7 @@ export function linkSource(context) {
 		const options = [...new Set(headingsOf(text || ""))].map((h) => ({
 			label: h,
 			type: "heading",
-			apply: (view, c, f, to) => {
-				const insert = h + closing(view.state, to);
-				view.dispatch({ changes: { from: f, to, insert }, selection: { anchor: f + insert.length } });
-			},
+			apply: (view, c, f, to) => pick(view, f, to, h),
 		}));
 		return options.length ? { from: from + hash + 1, options, validFor: /^[^\]\n|]*$/ } : null;
 	}
@@ -56,10 +58,7 @@ export function linkSource(context) {
 				label: name,
 				detail: counts.get(name.toLowerCase()) > 1 || folder ? folder : undefined,
 				type: "note",
-				apply: (view, c, f, to) => {
-					const insert = linkText(p, here, paths) + closing(view.state, to);
-					view.dispatch({ changes: { from: f, to, insert }, selection: { anchor: f + insert.length } });
-				},
+				apply: (view, c, f, to) => pick(view, f, to, linkText(p, here, paths)),
 			};
 		});
 	return { from, options, validFor: /^[^\]\n|#]*$/ };

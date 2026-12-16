@@ -46,7 +46,7 @@ import { prettyProperties } from "./pretty.js";
 import { embeds, embedLook } from "./embeds.js";
 import { livePreview } from "./livepreview.js";
 import { bases } from "./basesview.js";
-import { spellcheck, smartPunctuation } from "./writing.js";
+import { spellcheck, smartPunctuation, autoClose } from "./writing.js";
 import { pasteAndDrop } from "./paste.js";
 import { manuscriptLayout } from "./manuscriptview.js";
 import { scriptLayout } from "./scriptview.js";
@@ -198,6 +198,7 @@ export function createEditor(parent, { onChange, onUpdate, onLink, vault }) {
 		drawnBlocks,
 		spellcheck,
 		smartPunctuation,
+		autoClose,
 		focusMode,
 		grammar,
 		pasteAndDrop,

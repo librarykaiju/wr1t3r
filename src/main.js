@@ -101,7 +101,7 @@ import { ocrOn, setOcrOn, unread, readFiles } from "./ocr.js";
 import { setFocusMode } from "./focus.js";
 import { lookUp } from "./lookup.js";
 import { setupGrammar, setGrammar, checkNote, grammarOn, grammarAtCursor } from "./grammar.js";
-import { setSpellcheck, setSmartPunctuation } from "./writing.js";
+import { setSpellcheck, setSmartPunctuation, setAutoClose } from "./writing.js";
 import { setDoneDates, sortChecklists } from "./tasks.js";
 import { menu as dropMenu } from "./basesui.js";
 import { SIZES, MARGINS, readSetup, setPageSetup } from "./pagelayout.js";
@@ -3875,6 +3875,7 @@ function allCommands() {
 		["Check grammar in this note", () => checkGrammar(activeView()), "grammar style languagetool proofread", true],
 		["Show grammar problem at cursor", () => { if (!grammarAtCursor(activeView())) toast("No grammar underline at the cursor.", 2500); }, "grammar fix suggestion", true],
 		["Toggle smart punctuation", () => toggleSetting("smart"), "curly quotes em dash ellipsis autocorrect typography"],
+		["Toggle auto-close brackets", () => toggleSetting("pairs"), "parentheses brackets braces pair match closing autoclose"],
 		["Toggle formatting toolbar", () => toggleSetting("toolbar"), "buttons bold italic format bar"],
 		["Sort checklists", () => sortOpenNote({ quiet: false }), "tasks done checked bottom order todo", true],
 		["Make pictures and PDFs searchable", searchablePictures, "ocr scan text image photo pdf search read"],
@@ -6176,6 +6177,7 @@ function toggleLineLength() {
 const ON_OFF = {
 	spell: { key: "wr1t3rSpell", apply: (on) => setSpellcheck(activeView(), on) },
 	smart: { key: "wr1t3rSmart", apply: (on) => setSmartPunctuation(on) },
+	pairs: { key: "wr1t3rAutoClose", apply: (on) => setAutoClose(on) },
 	toolbar: { key: "wr1t3rToolbar", apply: (on) => $("app").classList.toggle("no-toolbar", !on) },
 	done: { key: "wr1t3rDoneDates", apply: (on) => setDoneDates(on) },
 	sort: { key: "wr1t3rSortChecklists", apply: () => {} },
@@ -6191,7 +6193,7 @@ function toggleSetting(name) {
 	const on = !settingOn(name);
 	storeSetting(name, on);
 	applySetting(name, on);
-	toast(`${{ spell: "Spellcheck", smart: "Smart punctuation", toolbar: "Formatting toolbar", done: "Task done dates", sort: "Sorting checklists when a note opens", grammar: "Grammar check" }[name]} ${on ? "on" : "off"}`, 2000);
+	toast(`${{ spell: "Spellcheck", smart: "Smart punctuation", pairs: "Auto-close brackets", toolbar: "Formatting toolbar", done: "Task done dates", sort: "Sorting checklists when a note opens", grammar: "Grammar check" }[name]} ${on ? "on" : "off"}`, 2000);
 }
 
 // The settings window: tabs down the side (a list to pick from on phones),

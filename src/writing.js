@@ -8,14 +8,20 @@
 //    [[links]], link addresses or HTML tags, so nothing that has to stay plain
 //    text is touched. Backspace right after a change puts the typed characters
 //    back, as in Word and Docs.
+//  - Auto-close brackets: typing ( [ or { adds its closing partner with the
+//    cursor between them, typing the closer over one it added steps past it,
+//    and Backspace between an empty pair removes both. With text selected the
+//    bracket wraps it. Quotes are left to smart punctuation.
 
-import { StateField, StateEffect, Prec } from "@codemirror/state";
+import { StateField, StateEffect, Prec, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
+import { closeBrackets as cmCloseBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { stripFrontmatter } from "./count.js";
 
 let spell = true;
 let smart = true;
+let pairs = true;
 const refresh = StateEffect.define();
 
 export const spellcheckOn = () => spell;
@@ -28,6 +34,18 @@ export function setSpellcheck(view, on) {
 export function setSmartPunctuation(on) {
 	smart = !!on;
 }
+export function setAutoClose(on) {
+	pairs = !!on;
+}
+
+// CodeMirror's closeBrackets, with the brackets read on every keystroke so
+// the setting takes effect at once (none when it's off).
+const BRACKETS = ["(", "[", "{"];
+export const autoClose = [
+	EditorState.languageData.of(() => [{ closeBrackets: { brackets: pairs ? BRACKETS : [] } }]),
+	cmCloseBrackets(),
+	keymap.of(closeBracketsKeymap),
+];
 
 export const typingAttrs = (on) => on
 	? { spellcheck: "true", autocorrect: "on", autocapitalize: "sentences", writingsuggestions: "true" }
