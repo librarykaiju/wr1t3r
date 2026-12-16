@@ -4150,16 +4150,20 @@ function promptFileName(text) {
 	return (n.length > 80 ? n.slice(0, 80).replace(/\s+\S*$/, "") : n) || "Untitled";
 }
 
-// A journal entry for a prompt: in journal/, with the prompt as its title and
-// the rest of the frontmatter from _templates/Journal.md, filled in the way
-// Templater would. Without that template, the usual new-note properties.
+// A journal entry for a prompt: in journals/prompts/, titled "Journal Prompt:
+// <the prompt>", with the rest of the frontmatter from _templates/Journal.md,
+// filled in the way Templater would. Without that template, the usual new-note
+// properties. File names can't hold a colon (Windows), so the file is
+// "Journal Prompt - <the prompt>.md".
 const JOURNAL_TEMPLATE = "_templates/journal.md";
+const PROMPT_FOLDER = "journals/prompts/";
+const PROMPT_PREFIX = "Journal Prompt";
 function newPromptNote(question) {
 	const paths = visible().map((n) => n.path);
 	const tmpl = findTemplate(paths, JOURNAL_TEMPLATE);
-	const folder = (tmpl ? tmpl.root : commonFolder(visible())) + "journal/";
-	const title = question.replaceAll('"', "'");
-	newNote(folder + promptFileName(question) + ".md", () => {
+	const folder = (tmpl ? tmpl.root : commonFolder(visible())) + PROMPT_FOLDER;
+	const title = `${PROMPT_PREFIX}: ${question.replaceAll('"', "'")}`;
+	newNote(folder + `${PROMPT_PREFIX} - ${promptFileName(question)}` + ".md", () => {
 		const date = new Date();
 		if (!tmpl) return newNoteFrontmatter(title, date.toLocaleDateString("en-CA"));
 		return renderTemplate(notes.get(tmpl.path).text, { title, date }).text;
