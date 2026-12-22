@@ -110,16 +110,12 @@
 
 	<div id="app" hidden>
 		<nav id="notebookRail" aria-label="Notebooks">
-			<div class="nb-mark"><img class="nb-logo" src="/icon.svg" alt="" aria-hidden="true"></div>
 			<div id="notebookTabs" role="tablist" aria-orientation="vertical"></div>
 		</nav>
 		<aside id="sidebar">
 			<div class="side-top">
 				<h1 class="app-name">wr1t3r</h1>
-				<label id="notebookPickWrap" class="notebook-pick-wrap" title="Notebook">
-					<span>Notebook</span>
-					<select id="notebookPick" aria-label="Notebook"></select>
-				</label>
+				<div id="notebookPickWrap" class="notebook-pick-wrap" role="tablist" aria-orientation="horizontal" aria-label="Notebook" title="Notebook"></div>
 				<input id="filter" type="search" placeholder="Search notes" aria-label="Search notes" title="Words, &quot;a phrase&quot;, path:folder, file:name, tag:x or #x, -word to leave out">
 				<button id="new" type="button" title="New note">New</button>
 				<button id="newFolder" type="button" title="New folder">Folder</button>
@@ -248,7 +244,7 @@
 				<button id="status" type="button" class="quiet" title="Sync now"></button>
 			</footer>
 		</main>
-		<aside id="rightcol" aria-label="Calendar and contents">
+		<aside id="rightcol" aria-label="Calendar, open notes and contents">
 			<div id="rightFoot" class="side-bottom right-foot"></div>
 		</aside>
 		<button id="focusExit" type="button" class="quiet focus-exit" title="Leave focus mode (Esc)" hidden>Leave focus</button>
@@ -531,6 +527,7 @@
 				<h2>Agenda</h2>
 				<button id="calPageBtn" type="button" class="quiet" data-feature="monthly" title="Open the full calendar: month and week, penciled-in plans and stickers">Calendar</button>
 				<button id="addEventBtn" type="button">+ Add event</button>
+				<button id="agendaClose" type="button" class="quiet" aria-label="Close the agenda" title="Back to open notes">×</button>
 				<button id="agendaFold" type="button" class="quiet" aria-expanded="true" aria-controls="agendaList">
 					<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg>
 				</button>

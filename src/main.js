@@ -1506,7 +1506,10 @@ let notebookCtxCache = { version: -1, value: null };
 function notebookContext() {
 	if (notebookCtxCache.version === notes.version && notebookCtxCache.value) return notebookCtxCache.value;
 	const list = visible();
-	const binderFolders = [...new Set(list.filter((n) => !n.binary && isBinder(n.path)).map((n) => n.path.slice(0, n.path.lastIndexOf("/") + 1)))];
+	// A long-form project is a folder whose _Binder.md has compile settings
+	// (New project writes them); plain folders made with New folder have an
+	// empty binder and stay out of Write.
+	const binderFolders = [...new Set(list.filter((n) => !n.binary && isBinder(n.path) && Object.keys(readBinder(n.text || "").compile).length).map((n) => n.path.slice(0, n.path.lastIndexOf("/") + 1)))];
 	const logFolders = [];
 	if (featureOn("media")) {
 		const dirs = new Map();
@@ -1552,6 +1555,7 @@ function setNotebook(id) {
 	activeNotebook = id;
 	showAllNotes = false;
 	storeRaw(NOTEBOOK_KEY, id);
+	closeDateAgenda();
 	applyNotebook();
 	$("app").classList.remove("menu-open");
 }
@@ -1577,16 +1581,16 @@ function notebookActions(id) {
 }
 
 function renderNotebookRail() {
-	const rail = $("notebookTabs"), pick = $("notebookPick");
+	const rail = $("notebookTabs"), pick = $("notebookPickWrap");
 	if (!rail || !pick) return;
 	rail.replaceChildren();
 	pick.replaceChildren();
 	if (!notebooksOn()) return;
 	const list = visibleNotebooks(featuresNow()), current = notebookNow();
-	for (const nb of list) {
+	const make = (nb, cls) => {
 		const b = document.createElement("button");
 		b.type = "button";
-		b.className = "nb-tab";
+		b.className = cls;
 		b.dataset.nb = nb.id;
 		b.setAttribute("role", "tab");
 		b.setAttribute("aria-selected", String(nb.id === current));
@@ -1598,8 +1602,11 @@ function renderNotebookRail() {
 		ico.textContent = nb.icon;
 		b.append(ico, document.createTextNode(nb.label));
 		b.addEventListener("click", () => setNotebook(nb.id));
-		rail.append(b);
-		pick.append(Object.assign(document.createElement("option"), { value: nb.id, textContent: nb.label, selected: nb.id === current }));
+		return b;
+	};
+	for (const nb of list) {
+		rail.append(make(nb, "nb-tab"));
+		pick.append(make(nb, "nb-pick-tab"));
 	}
 }
 
@@ -1713,7 +1720,7 @@ function syncNoteTabsLayout() {
 function applyNotebook() {
 	const on = notebooksOn(), id = notebookNow();
 	if (id !== activeNotebook) { activeNotebook = id; storeRaw(NOTEBOOK_KEY, id); }
-	if (!on) showAllNotes = false;
+	if (!on) { showAllNotes = false; closeDateAgenda(); }
 	document.body.classList.toggle("notebook-layout", on);
 	for (const nb of NOTEBOOKS) document.body.classList.toggle("nb-" + nb.id, on && nb.id === id);
 	renderNotebookRail();
@@ -1725,6 +1732,7 @@ function applyNotebook() {
 }
 
 function showNoteTabs(on) {
+	if (on) closeDateAgenda();
 	storeRaw(NOTE_TABS_KEY, on ? null : "1");
 	syncNoteTabsLayout();
 }
@@ -1732,10 +1740,10 @@ function showNoteTabs(on) {
 function setupNotebooks() {
 	$("noteTabsBtn").addEventListener("click", () => showNoteTabs(readRaw(NOTE_TABS_KEY) === "1"));
 	$("noteTabsShut").addEventListener("click", () => showNoteTabs(false));
-	$("notebookPick").addEventListener("change", () => setNotebook($("notebookPick").value));
 	$("allNotesBtn").addEventListener("click", () => { showAllNotes = !showAllNotes; applyNotebook(); });
-	$("notebookTabs").addEventListener("keydown", (e) => {
-		const list = [...$("notebookTabs").querySelectorAll("button[data-nb]")];
+	const moveNb = (e) => {
+		const box = e.currentTarget;
+		const list = [...box.querySelectorAll("button[data-nb]")];
 		const i = list.indexOf(document.activeElement);
 		if (i < 0) return;
 		const to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: list.length - 1 }[e.key];
@@ -1743,8 +1751,10 @@ function setupNotebooks() {
 		e.preventDefault();
 		const id = list[(to + list.length) % list.length].dataset.nb;
 		setNotebook(id);
-		$("notebookTabs").querySelector(`button[data-nb="${id}"]`)?.focus();
-	});
+		box.querySelector(`button[data-nb="${id}"]`)?.focus();
+	};
+	$("notebookTabs").addEventListener("keydown", moveNb);
+	$("notebookPickWrap").addEventListener("keydown", moveNb);
 	wideNoteTabs.addEventListener("change", () => { syncNoteTabsLayout(); renderTabs(); });
 }
 
@@ -7419,6 +7429,19 @@ let monthData = null; // { key, events }
 let agendaFrom = null; // the day the list starts on; null for today
 let pickData = null; // { key, events } for the list when it doesn't start today
 
+// In Notebook layout's right column the agenda is hidden by default and the
+// open notes sit under the calendar. Clicking a date opens the agenda there;
+// its × button (or clicking outside) brings the open notes back.
+const dateAgendaOpen = () => $("agenda")?.classList.contains("agenda-date");
+function closeDateAgenda() {
+	const box = $("agenda");
+	if (!box || !box.classList.contains("agenda-date")) return;
+	box.classList.remove("agenda-date");
+	agendaFrom = null;
+	showAddEvent(false);
+	renderMonth();
+}
+
 const idsKey = () => [...shownIds()].sort().join(",");
 
 async function rangeEvents(from, days) {
@@ -7501,6 +7524,7 @@ function pickDay(date, empty) {
 	agendaFrom = date.getTime() === today.getTime() ? null : date;
 	if (date.getMonth() !== monthShown.getMonth()) { monthShown = agenda.startOfMonth(date); loadMonth(); }
 	if (wide.matches && agendaFolded()) foldAgenda(false);
+	if (wide.matches && notebooksOn()) $("agenda").classList.add("agenda-date");
 	renderAgenda();
 	loadPick();
 	$("agendaList").scrollIntoView?.({ block: "nearest" });
@@ -7784,7 +7808,7 @@ const rightShut = () => readRaw(RIGHT_KEY) === "1";
 const agendaFolded = () => readRaw(AGENDA_FOLD_KEY) === "1";
 
 function showLeft(on) { storeRaw(LEFT_KEY, on ? null : "1"); layoutColumns(); }
-function showRight(on) { storeRaw(RIGHT_KEY, on ? null : "1"); layoutColumns(); }
+function showRight(on) { if (!on) closeDateAgenda(); storeRaw(RIGHT_KEY, on ? null : "1"); layoutColumns(); }
 function foldAgenda(on) {
 	storeRaw(AGENDA_FOLD_KEY, on ? "1" : null);
 	layoutColumns();
@@ -8116,8 +8140,9 @@ function setupAgenda() {
 		e.stopPropagation();
 		unlockSound();
 		askToNotify();
-		// In the right column: show the column and the agenda, or fold the agenda.
+		// In the right column: show/hide the column (and the agenda in Classic).
 		if (wide.matches) {
+			if (notebooksOn()) { showRight(rightShut()); return; }
 			if (rightShut() || agendaFolded()) { storeRaw(RIGHT_KEY, null); foldAgenda(false); } else foldAgenda(true);
 			return;
 		}
@@ -8128,6 +8153,7 @@ function setupAgenda() {
 	$("monthToday").addEventListener("click", () => showMonth(0));
 	desk.addEventListener("change", () => { renderAgenda(); loadMonth(); });
 	$("addEventBtn").addEventListener("click", () => showAddEvent($("addEvent").hidden));
+	$("agendaClose").addEventListener("click", closeDateAgenda);
 	$("calPageBtn").addEventListener("click", () => { if (!wide.matches) openAgenda(false); openCalendar(); });
 	$("evImport").addEventListener("click", importIcs);
 	$("evCancel").addEventListener("click", () => showAddEvent(false));
@@ -8144,9 +8170,15 @@ function setupAgenda() {
 	$("addEvent").addEventListener("submit", addEvent);
 	document.addEventListener("click", (e) => {
 		// The list redraws on each tap, so a tapped row may already be gone.
-		if (!$("agenda").hidden && e.target.isConnected && !e.target.closest("#agenda, #calBtn")) openAgenda(false);
+		if (!e.target.isConnected) return;
+		if (notebooksOn() && wide.matches && dateAgendaOpen() && !e.target.closest("#agenda, #calBtn")) { closeDateAgenda(); return; }
+		if (!$("agenda").hidden && !e.target.closest("#agenda, #calBtn")) openAgenda(false);
 	});
-	document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("agenda").hidden) openAgenda(false); });
+	document.addEventListener("keydown", (e) => {
+		if (e.key !== "Escape") return;
+		if (notebooksOn() && wide.matches && dateAgendaOpen()) { closeDateAgenda(); return; }
+		if (!$("agenda").hidden) openAgenda(false);
+	});
 	document.addEventListener("pointerdown", unlockSound, { once: true });
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState !== "visible") return;

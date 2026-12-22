@@ -4,10 +4,10 @@
 // off disappears, except Notes, which is always there as the vault itself.
 
 export const NOTEBOOKS = [
-	{ id: "notes", label: "Notes", icon: "▤", detail: "All notes and the vault", areas: ["boards", "capture", "audio", "ocr", "website"], always: true },
+	{ id: "notes", label: "Notes", icon: "📝", detail: "All notes and the vault", areas: ["boards", "capture", "audio", "ocr", "website"], always: true },
 	{ id: "write", label: "Write", icon: "✎", detail: "Long-form projects, drafts and compiling", areas: ["longform"] },
 	{ id: "planner", label: "Planner", icon: "◷", detail: "Daily, weekly and periodic notes, tasks and calendar", areas: ["daily", "weekly", "monthly", "calendar", "reminders"] },
-	{ id: "journal", label: "Journal", icon: "▦", detail: "Media logs, health and food", areas: ["media", "health"] },
+	{ id: "journal", label: "Journal", icon: "📖", detail: "Media logs, health and food", areas: ["media", "health"] },
 ];
 
 export const NOTEBOOK_IDS = NOTEBOOKS.map((n) => n.id);
