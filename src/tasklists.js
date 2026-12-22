@@ -19,14 +19,15 @@
 // the card.
 //   ```
 //
-// A day's tasks are the ones due that day, done that day, or written in that
-// day's daily note, plus (on today's note) open #crit tasks and open tasks
-// that are overdue. A #todo due today or later counts as a #crit, so it shows
-// in Critical Tasks and stays on each daily note until it's done. The tasks
-// stay where they're written; ticking one in any view ticks its line, and a
-// task added from a view goes into the list's own note ("Critical Tasks List",
-// "To Do's List", made in docs/), due that day when the view is a day's. This
-// file works out the lists; src/tasklistview.js draws them.
+// A day's tasks are the ones due, planned (⏳) or done that day, or written in
+// that day's daily note, plus (on today's note) open #crit tasks and open tasks
+// whose day has passed. A #todo counts as a #crit from its due date on, so it
+// moves to Critical Tasks that day and stays on each daily note until it's
+// done. The tasks stay where they're written; ticking one in any view ticks its
+// line, and a task added from a view goes into the list's own note ("Critical
+// Tasks List", "To Do's List", made in docs/). Added from a day's view, a #todo
+// is planned for that day (⏳), which never makes it critical; anything else is
+// due that day. This file works out the lists; src/tasklistview.js draws them.
 
 import { parseYaml } from "./bases.js";
 import { listItems } from "./dvpage.js";
@@ -111,19 +112,19 @@ const skipped = (path) => SKIP_DIR.test(path) || conflictOf(path) != null;
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 const tagRe = (tag) => new RegExp(`(^|\\s)#${escape(tag)}(?:/[^\\s#]*)?(?=$|[\\s.,;:!?)])`, "i");
 const CRIT_RE = tagRe("crit"), TODO_RE = tagRe("todo");
-const DUE_RE = /📅️? ?(\d{4}-\d{2}-\d{2})/u, DONE_RE = /✅ ?(\d{4}-\d{2}-\d{2})/u;
+const DUE_RE = /📅️? ?(\d{4}-\d{2}-\d{2})/u, DONE_RE = /✅ ?(\d{4}-\d{2}-\d{2})/u, PLANNED_RE = /⏳️? ?(\d{4}-\d{2}-\d{2})/u;
 
 // Whether a task counts as a #crit today: it's tagged #crit, or it's a #todo
-// due today or later.
+// whose due date has come (due today or overdue).
 export function isCrit(t, today) {
 	const text = t?.text || "";
 	if (CRIT_RE.test(text)) return true;
-	return TODO_RE.test(text) && !!t.due && !!today && t.due >= today;
+	return TODO_RE.test(text) && !!t.due && !!today && t.due <= today;
 }
 
 // Every task with the tag in the given notes ({ path: text }):
-// [{ path, line, text, status, done, due, doneOn }]. With today, #crit also
-// includes #todo tasks due today or later, and those leave the #todo list.
+// [{ path, line, text, status, done, due, planned, doneOn }]. With today, #crit
+// also includes #todo tasks due today or overdue, and those leave the #todo list.
 // Cached per note text.
 const cache = new Map();
 export function tasksTagged(notes, tag, today = null) {
@@ -142,12 +143,12 @@ export function tasksTagged(notes, tag, today = null) {
 			const due = it.text.match(DUE_RE)?.[1] ?? null;
 			const hasCrit = crit || todo ? CRIT_RE.test(it.text) : false;
 			const hasTodo = crit || todo ? TODO_RE.test(it.text) : false;
-			const promoted = !!today && !!due && due >= today && hasTodo && !hasCrit;
+			const promoted = !!today && !!due && due <= today && hasTodo && !hasCrit;
 			if (!re.test(it.text) && !(crit && promoted)) continue;
 			if (todo && promoted) continue;
 			out.push({
 				path, line: it.line, text: it.text, status: it.status, done: /^[xX]$/.test(it.status || ""),
-				due, doneOn: it.text.match(DONE_RE)?.[1] ?? null,
+				due, planned: it.text.match(PLANNED_RE)?.[1] ?? null, doneOn: it.text.match(DONE_RE)?.[1] ?? null,
 			});
 		}
 	}
@@ -174,12 +175,13 @@ export function itemTags(notes) {
 	return [...count].sort((a, b) => b[1] - a[1]).map(([tag, n]) => ({ tag, count: n }));
 }
 
-// Whether a task is one of `day`'s ("YYYY-MM-DD"): due, done or written that
-// day, or (when the day is today) still open and either critical or overdue.
+// Whether a task is one of `day`'s ("YYYY-MM-DD"): due, planned, done or written
+// that day, or (when the day is today) still open and critical, overdue or
+// planned for an earlier day.
 export function onDay(t, day, today) {
-	if (t.due === day || t.doneOn === day || noteDay(t.path) === day) return true;
+	if (t.due === day || t.planned === day || t.doneOn === day || noteDay(t.path) === day) return true;
 	if (t.done || day !== today) return false;
-	return isCrit(t, today) || (!!t.due && t.due < day);
+	return isCrit(t, today) || (!!t.due && t.due < day) || (!!t.planned && t.planned < day);
 }
 
 // The list a block shows: { title, day, groups: [{ label, tasks }], count }.
@@ -226,20 +228,21 @@ export function taskList(notes, cfg, { path, today }) {
 
 // A task's text as the list shows it: without the list's own tag and the
 // dates it shows beside it. The two task lists hide each other's tag too,
-// since a #todo due today or later is shown as a #crit.
+// since a #todo due today or overdue is shown as a #crit.
 export function shownText(text, tag) {
 	const name = String(tag || "").replace(/^#/, "").toLowerCase();
 	const tags = name === "crit" || name === "todo" ? ["crit", "todo"] : [tag];
 	let out = String(text);
 	for (const t of tags) out = out.replace(new RegExp(`(^|\\s)#${escape(String(t).replace(/^#/, ""))}(?=$|[\\s.,;:!?)])`, "gi"), "$1");
-	return out.replace(/\s*📅️? ?\d{4}-\d{2}-\d{2}/gu, "").replace(/\s*✅ ?\d{4}-\d{2}-\d{2}/gu, "").replace(/\s{2,}/g, " ").trim();
+	return out.replace(/\s*[📅⏳]️? ?\d{4}-\d{2}-\d{2}/gu, "").replace(/\s*✅ ?\d{4}-\d{2}-\d{2}/gu, "").replace(/\s{2,}/g, " ").trim();
 }
 
-// The line a task added from a view gets: "- [ ] text #tag 📅 day".
+// The line a task added from a view gets: "- [ ] text #tag 📅 day", or ⏳ for a
+// #todo: a due date would make it critical the same day.
 export function newTaskLine(text, tag, day) {
 	const t = text.trim().replace(/^[-*+]\s+(\[.\]\s+)?/, "");
 	const tagged = tagRe(tag).test(t) ? t : `${t} #${tag}`;
-	return `- [ ] ${tagged}${day && !/📅/u.test(t) ? ` 📅 ${day}` : ""}`;
+	return `- [ ] ${tagged}${day && !/[📅⏳]/u.test(t) ? ` ${tag.toLowerCase() === "todo" ? "⏳" : "📅"} ${day}` : ""}`;
 }
 
 // The list's note with a new task added at the end.

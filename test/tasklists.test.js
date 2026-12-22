@@ -63,31 +63,41 @@ test("a day's list: due, done or written that day, plus open critical and overdu
 	assert.equal(taskList(notes, readConfig(""), { path: "content/Projects.md", today }).count, 5);
 });
 
-test("a #todo due today or later counts as #crit; undated or overdue ones stay #todo", () => {
+test("a #todo counts as #crit from its due date on; undated or later ones stay #todo", () => {
 	const due = {
 		"a.md": "- [ ] today #todo 📅 2026-09-30\n- [ ] later #todo 📅 2026-10-02\n- [ ] past #todo 📅 2026-09-29\n- [ ] someday #todo\n- [ ] fixed #crit\n",
 	};
 	const opts = { path: "x.md", today: "2026-09-30" };
 	const crit = taskList(due, readConfig("list: crit\nday: all"), opts);
-	assert.deepEqual(crit.groups[0].tasks.map((t) => t.text), ["today #todo 📅 2026-09-30", "later #todo 📅 2026-10-02", "fixed #crit"]);
+	assert.deepEqual(crit.groups[0].tasks.map((t) => t.text), ["past #todo 📅 2026-09-29", "today #todo 📅 2026-09-30", "fixed #crit"]);
 	const todo = taskList(due, readConfig("list: todo\nday: all"), opts);
-	assert.deepEqual(todo.groups[0].tasks.map((t) => t.text), ["past #todo 📅 2026-09-29", "someday #todo"]);
+	assert.deepEqual(todo.groups[0].tasks.map((t) => t.text), ["later #todo 📅 2026-10-02", "someday #todo"]);
 });
 
-test("critical tasks stay on today's daily note until done; a #todo due later carries with them", () => {
+test("critical tasks stay on today's daily note until done; a #todo joins them on its due date", () => {
 	const daily = {
-		"daily/2026-09-29.md": "- [ ] old #crit\n- [x] finished #crit ✅ 2026-09-29\n- [ ] report #todo 📅 2026-10-02\n- [ ] someday #todo\n",
+		"daily/2026-09-29.md": "- [ ] old #crit\n- [x] finished #crit ✅ 2026-09-29\n- [ ] report #todo 📅 2026-09-29\n- [ ] later #todo 📅 2026-10-02\n- [ ] someday #todo\n",
 		"daily/2026-09-30.md": "# Day\n",
 	};
 	const opts = { path: "daily/2026-09-30.md", today: "2026-09-30" };
 	const crit = taskList(daily, readConfig("list: crit"), opts);
-	assert.deepEqual(crit.groups[0].tasks.map((t) => t.text), ["report #todo 📅 2026-10-02", "old #crit"]);
+	assert.deepEqual(crit.groups[0].tasks.map((t) => t.text), ["report #todo 📅 2026-09-29", "old #crit"]);
 	const todo = taskList(daily, readConfig("list: todo"), opts);
 	assert.equal(todo.count, 0);
 	// A done task doesn't carry to the next day.
 	assert.equal(onDay({ text: "finished #crit", due: null, done: true, doneOn: "2026-09-29", path: "daily/2026-09-29.md" }, "2026-09-30", "2026-09-30"), false);
 	// Nor does an undated #todo.
 	assert.equal(onDay({ text: "someday #todo", due: null, done: false, path: "daily/2026-09-29.md" }, "2026-09-30", "2026-09-30"), false);
+});
+
+test("a task added to a day's To Do's stays there, and carries over until done", () => {
+	const docs = { "docs/To Do's.md": newTaskLine("buy stamps", "todo", "2026-09-30") + "\n" };
+	const count = (list, day, today) => taskList(docs, readConfig("list: " + list), { path: `daily/${day}.md`, today }).count;
+	assert.equal(count("todo", "2026-09-30", "2026-09-30"), 1);
+	assert.equal(count("crit", "2026-09-30", "2026-09-30"), 0);
+	assert.equal(count("todo", "2026-10-01", "2026-10-01"), 1);
+	assert.equal(count("crit", "2026-10-01", "2026-10-01"), 0);
+	assert.equal(count("todo", "2026-10-01", "2026-09-30"), 0);
 });
 
 test("grouping by due date puts overdue and today first", () => {
@@ -99,7 +109,10 @@ test("shown text, and a task added from a view", () => {
 	assert.equal(shownText("call Sam #crit 📅 2026-10-02", "crit"), "call Sam");
 	assert.equal(shownText("report #todo 📅 2026-10-02", "crit"), "report");
 	assert.equal(shownText("sub #crit/work", "crit"), "sub #crit/work");
-	assert.equal(newTaskLine("buy stamps", "todo", "2026-09-30"), "- [ ] buy stamps #todo 📅 2026-09-30");
+	assert.equal(newTaskLine("buy stamps", "todo", "2026-09-30"), "- [ ] buy stamps #todo ⏳ 2026-09-30");
+	assert.equal(newTaskLine("buy stamps", "crit", "2026-09-30"), "- [ ] buy stamps #crit 📅 2026-09-30");
+	assert.equal(newTaskLine("buy stamps 📅 2026-10-04", "todo", "2026-09-30"), "- [ ] buy stamps 📅 2026-10-04 #todo");
+	assert.equal(shownText("buy stamps #todo ⏳ 2026-09-30", "todo"), "buy stamps");
 	assert.equal(newTaskLine("- [ ] buy #todo", "todo", null), "- [ ] buy #todo");
 	assert.equal(appendTask("# To Do's List\n\n", "- [ ] a #todo"), "# To Do's List\n- [ ] a #todo\n");
 	assert.equal(appendTask("", "- [ ] a"), "- [ ] a\n");

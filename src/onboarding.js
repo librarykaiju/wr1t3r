@@ -83,7 +83,7 @@ export function guideText(features, { worker = true, story = false } = {}) {
 		"",
 		"## Your day",
 		"",
-		"The **Today** button opens today's note: a planner with a timeline for the day beside your Critical and To Do task lists. Tag a task `#crit` or `#todo` in any note and it shows up there; critical tasks stay on each daily note until they're done, and a `#todo` due today or later counts as critical.",
+		"The **Today** button opens today's note: a planner with a timeline for the day beside your Critical and To Do task lists. Tag a task `#crit` or `#todo` in any note and it shows up there; critical tasks stay on each daily note until they're done, and a `#todo` becomes critical on its due date.",
 	);
 	if (on("health")) lines.push(
 		"",
