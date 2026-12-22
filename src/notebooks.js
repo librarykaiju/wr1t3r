@@ -32,3 +32,25 @@ export function notebookSections(id, areas, features = {}) {
 	const ids = new Set(notebookAreas(id, features));
 	return (areas || []).filter((a) => ids.has(a.id));
 }
+
+// Which notes a notebook's sidebar tree and Home view show. Notes is always
+// everything. ctx: { binderFolders (project folders ending in "/"),
+// logFolders (media log folders ending in "/") }, both from the vault.
+export function noteInNotebook(id, path, ctx = {}) {
+	if (id === "notes") return true;
+	const lower = String(path || "").toLowerCase();
+	const base = lower.split("/").pop().replace(/\.md$/i, "");
+	const starts = (folders, p) => (folders || []).some((f) => p.startsWith(String(f).toLowerCase()));
+	if (id === "write") return starts(ctx.binderFolders, lower);
+	const isDaily = /(^|\/)_?daily\//.test(lower) && /^\d{4}[-.]\d{2}[-.]\d{2}$/.test(base);
+	const isWeekly = /^\d{4}-w\d{2}$/.test(base);
+	const isTaskList = /^(critical tasks|to do['’]?s?)( list)?$/.test(base);
+	if (id === "planner") return isDaily || isWeekly || isTaskList;
+	if (id === "journal") {
+		if (starts(ctx.logFolders, lower)) return true;
+		const health = /^\d{4}[-.]\d{2}[-.]\d{2} health$/.test(base) || /^(medications|nutrition database|health trends)( \d+)?$/.test(base) || /(^|\/)(health|recipes?|medications?|food)\//.test(lower);
+		const journal = /(^|\/)(journals?|reviews|prompts)\//.test(lower) || /^journal prompt\b/.test(base);
+		return health || journal;
+	}
+	return false;
+}

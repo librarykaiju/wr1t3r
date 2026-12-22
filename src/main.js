@@ -42,7 +42,7 @@ import { nextcloudStorage, nextcloudSignedIn, nextcloudCreds, forgetNextcloud, c
 import { nextcloudCalendar, connectCalendar, REMINDERS_CALENDAR } from "./caldav.js";
 import { mergedCalendar, isNextcloudId, NC_PREFIX } from "./calmerge.js";
 import { FEATURE_AREAS, FOLDER_SETTINGS, LAYOUTS, readSettings, writeSettings, settingsPath, commandArea, cleanFolder } from "./features.js";
-import { NOTEBOOKS, notebookById, visibleNotebooks, notebookSections } from "./notebooks.js";
+import { NOTEBOOKS, notebookById, notebookForArea, visibleNotebooks, notebookSections, noteInNotebook } from "./notebooks.js";
 import { isPublished, notPublishedWhy, siteOf } from "./published.js";
 import { hasNeocitiesKey } from "./neocitiespublish.js";
 import { USES, DEFAULT_USES, featuresFor, starterNotes, guideText, needsHomeScreen } from "./onboarding.js";
@@ -518,6 +518,7 @@ function commonFolder(list) {
 let vaultTimer, vaultStamp = 0;
 function vaultTouched() {
 	vaultStamp++;
+	notebookCtxCache.version = -1;
 	clearTimeout(vaultTimer);
 	vaultTimer = setTimeout(() => {
 		editor?.view.dispatch({ effects: vaultChanged.of(null) });
@@ -591,7 +592,13 @@ function renderTree() {
 	tree.replaceChildren();
 	// wr1t3r's own files (the Home note) are edited from Aa > Home instead, and
 	// templates from Aa > Templates.
-	const list = visible().filter((n) => !isAppFile(n.path) && !isTemplatePath(n.path));
+	const allList = visible().filter((n) => !isAppFile(n.path) && !isTemplatePath(n.path));
+	// Search looks through the whole vault; without a query the tree is the
+	// active notebook's notes (or all notes in Notes / with All notes on).
+	const filterOn = !q && notebookFilterActive();
+	const filterId = filterOn ? notebookNow() : null;
+	const filterCtx = filterOn ? notebookContext() : null;
+	const list = filterOn ? allList.filter((n) => noteInNotebook(filterId, n.path, filterCtx)) : allList;
 	if (q) {
 		// Words, "phrases", path:, file:, tag:/#tag and -word (src/search.js).
 		// Archived notes are found too; "archive" alone lists them all first.
@@ -645,7 +652,8 @@ function renderTree() {
 		return;
 	}
 	if (!list.length) {
-		tree.append(Object.assign(document.createElement("div"), { className: "hint", textContent: lastSynced ? "No notes yet." : "Loading your notes…" }));
+		const hint = allList.length ? notebookEmptyHint() : lastSynced ? "No notes yet." : "Loading your notes…";
+		tree.append(Object.assign(document.createElement("div"), { className: "hint", textContent: hint }));
 		return;
 	}
 	// Folders first, then notes, like Obsidian. Archived notes aren't listed.
@@ -672,7 +680,8 @@ function renderTree() {
 	// Top-level folders take the theme's rainbow in turn; subfolders, their
 	// notes and bookmarks of them keep that color.
 	const folderColor = new Map([...top.folders.keys(), ...(top === root ? [] : root.folders.keys())].map((dir, k) => [dir, `var(--f${(k % 7) + 1})`]));
-	drawBookmarks(tree, (p) => (p.startsWith(base) && p.slice(base.length).includes("/") ? folderColor.get(p.slice(base.length).split("/")[0]) : null));
+	const bookmarkShown = notebookFilterActive() ? (p) => list.some((n) => n.path === p || n.path.startsWith(p.endsWith("/") ? p : p + "/")) : null;
+	drawBookmarks(tree, (p) => (p.startsWith(base) && p.slice(base.length).includes("/") ? folderColor.get(p.slice(base.length).split("/")[0]) : null), bookmarkShown);
 	drawTags(tree, list);
 	const paths = list.map((n) => n.path);
 	const drawFolder = (into, dir, child, prefix, depth) => {
@@ -1023,8 +1032,8 @@ function sideSection(key, title, into) {
 	return kids;
 }
 
-function drawBookmarks(tree, colorOf) {
-	const marked = bookmarks.filter(isOpenable);
+function drawBookmarks(tree, colorOf, allowed = null) {
+	const marked = bookmarks.filter((p) => isOpenable(p) && (!allowed || allowed(p)));
 	if (!marked.length) return;
 	const kids = sideSection("bookmarks", `Bookmarks`, tree);
 	for (const p of marked) {
@@ -1482,11 +1491,54 @@ function renderFeatureSettings() {
 // away and leaves every note untouched.
 
 const NOTEBOOK_KEY = "wr1t3r-notebook", NOTE_TABS_KEY = "wr1t3r-note-tabs-shut";
-const wideNoteTabs = matchMedia("(min-width: 1100px)");
+const wideNoteTabs = matchMedia("(min-width: 1180px)");
 let activeNotebook = readRaw(NOTEBOOK_KEY) || "notes";
+let showAllNotes = false;
 
 const notebooksOn = () => appSettings().layout === "notebooks";
 const notebookNow = () => (visibleNotebooks(featuresNow()).some((n) => n.id === activeNotebook) ? activeNotebook : "notes");
+const notebookFilterActive = () => notebooksOn() && notebookNow() !== "notes" && !showAllNotes;
+
+// What counts as a project folder or a media log folder, worked out from the
+// vault: _Binder.md marks projects (Write); folders whose notes mostly have
+// rating/shelf/status are media logs (Journal). Kept while the vault is unchanged.
+let notebookCtxCache = { version: -1, value: null };
+function notebookContext() {
+	if (notebookCtxCache.version === notes.version && notebookCtxCache.value) return notebookCtxCache.value;
+	const list = visible();
+	const binderFolders = [...new Set(list.filter((n) => !n.binary && isBinder(n.path)).map((n) => n.path.slice(0, n.path.lastIndexOf("/") + 1)))];
+	const logFolders = [];
+	if (featureOn("media")) {
+		const dirs = new Map();
+		for (const n of list) {
+			if (n.binary || !/\.md$/i.test(n.path) || isAppFile(n.path) || isTemplatePath(n.path)) continue;
+			const dir = n.path.slice(0, n.path.lastIndexOf("/") + 1);
+			let logs = dirs.get(dir);
+			if (!logs) { logs = []; dirs.set(dir, logs); }
+			logs.push(logOf(n));
+		}
+		for (const [dir, logs] of dirs) if (looksLikeLogs(logs)) logFolders.push(dir);
+	}
+	notebookCtxCache = { version: notes.version, value: { list, binderFolders, logFolders } };
+	return notebookCtxCache.value;
+}
+function noteShownInNotebook(path) {
+	return !notebookFilterActive() || noteInNotebook(notebookNow(), path, notebookContext());
+}
+function folderShownInNotebook(folder) {
+	if (!notebookFilterActive()) return true;
+	const id = notebookNow(), ctx = notebookContext();
+	const raw = String(folder || "").toLowerCase().replace(/^\/+/, "");
+	const root = commonFolder(ctx.list).toLowerCase();
+	const prefixes = [raw];
+	if (root && !raw.startsWith(root)) prefixes.push(root + raw);
+	return ctx.list.some((n) => !n.binary && noteInNotebook(id, n.path, ctx) && prefixes.some((pre) => n.path.toLowerCase().startsWith(pre)));
+}
+function notebookEmptyHint() {
+	if (showAllNotes || notebookNow() === "notes") return "No notes yet.";
+	const id = notebookNow();
+	return id === "write" ? "No projects yet. Use New project to start one." : id === "planner" ? "No planner notes yet. Open Today or This week." : "Nothing journaled yet.";
+}
 
 async function setLayout(layout) {
 	if (!LAYOUTS.includes(layout) || appSettings().layout === layout) return;
@@ -1498,6 +1550,7 @@ function setNotebook(id) {
 	if (!NOTEBOOKS.some((n) => n.id === id)) return;
 	if (!visibleNotebooks(featuresNow()).some((n) => n.id === id)) return toast("Turn that notebook's features on under Settings > Features first.");
 	activeNotebook = id;
+	showAllNotes = false;
 	storeRaw(NOTEBOOK_KEY, id);
 	applyNotebook();
 	$("app").classList.remove("menu-open");
@@ -1577,6 +1630,48 @@ function renderNotebookNav() {
 	}
 }
 
+function renderAllNotesButton() {
+	const btn = $("allNotesBtn");
+	if (!btn) return;
+	const show = notebooksOn() && notebookNow() !== "notes";
+	btn.hidden = !show;
+	if (!show) return;
+	const nb = notebookById(notebookNow());
+	btn.textContent = showAllNotes ? `Only ${nb.label}` : "All notes";
+	btn.title = showAllNotes ? `Show only ${nb.label} notes` : "Show every note in this tab";
+	btn.setAttribute("aria-pressed", String(showAllNotes));
+}
+
+function pinInNotebook(pin, paths, file) {
+	if (!notebookFilterActive()) return true;
+	const id = notebookNow(), k = pinKind(pin.link);
+	if (k.kind === "note") { const q = pinPath(pin, paths, file); return !!q && noteShownInNotebook(q); }
+	if (k.kind === "folder") return folderShownInNotebook(k.folder);
+	if (k.kind === "view") return k.view === "stats" ? id === "journal" : id === "write" && folderShownInNotebook(k.folder);
+	if (k.kind === "habits") return id === "planner";
+	if (k.kind === "neighbors") return id === "notes";
+	if (k.kind === "command") { const area = commandArea(k.command); return !area || notebookForArea(area) === id; }
+	if (k.kind === "url") return id === "journal";
+	return true;
+}
+// The Home pins shown in the active notebook, with each shown pin's index in
+// the full list (for menus and dragging); section headers with nothing left
+// under them are dropped.
+function notebookPins(all, paths, file) {
+	if (!notebookFilterActive()) return { pins: all, map: all.map((_, i) => i) };
+	const pins = [], map = [], heads = [], headIdx = [];
+	for (let i = 0; i < all.length; i++) {
+		const p = all[i];
+		if (isSection(p)) { heads.length = 0; headIdx.length = 0; heads.push(p); headIdx.push(i); continue; }
+		if (!pinInNotebook(p, paths, file)) continue;
+		pins.push(...heads, p);
+		map.push(...headIdx, i);
+		heads.length = 0;
+		headIdx.length = 0;
+	}
+	return { pins, map };
+}
+
 function renderNotebookCrumb() {
 	const crumb = $("notebookCrumb");
 	if (!crumb) return;
@@ -1618,12 +1713,15 @@ function syncNoteTabsLayout() {
 function applyNotebook() {
 	const on = notebooksOn(), id = notebookNow();
 	if (id !== activeNotebook) { activeNotebook = id; storeRaw(NOTEBOOK_KEY, id); }
+	if (!on) showAllNotes = false;
 	document.body.classList.toggle("notebook-layout", on);
 	for (const nb of NOTEBOOKS) document.body.classList.toggle("nb-" + nb.id, on && nb.id === id);
 	renderNotebookRail();
 	renderNotebookNav();
+	renderAllNotesButton();
 	syncNoteTabsLayout();
 	renderNotebookCrumb();
+	if ($("tree")) renderTree();
 }
 
 function showNoteTabs(on) {
@@ -1635,6 +1733,7 @@ function setupNotebooks() {
 	$("noteTabsBtn").addEventListener("click", () => showNoteTabs(readRaw(NOTE_TABS_KEY) === "1"));
 	$("noteTabsShut").addEventListener("click", () => showNoteTabs(false));
 	$("notebookPick").addEventListener("change", () => setNotebook($("notebookPick").value));
+	$("allNotesBtn").addEventListener("click", () => { showAllNotes = !showAllNotes; applyNotebook(); });
 	$("notebookTabs").addEventListener("keydown", (e) => {
 		const list = [...$("notebookTabs").querySelectorAll("button[data-nb]")];
 		const i = list.indexOf(document.activeElement);
@@ -1902,11 +2001,12 @@ function renderHome(force = false) {
 	renderHomeBoards();
 	renderLookback();
 	maybeRefreshNeighbors();
-	const list = pins(), paths = visible().map((n) => n.path), file = homeFile();
+	const allPins = pins(), paths = visible().map((n) => n.path), file = homeFile();
+	const { pins: list, map: pinMap } = notebookPins(allPins, paths, file);
 	// Redraw only when something a tile shows changed (a sync redraws the
 	// sidebar often; the pictures would flicker).
 	const banner = homeBanner(), head = homeHead();
-	const key = JSON.stringify([list, banner, head, paths.length, attachments.length, list.map((p) => {
+	const key = JSON.stringify([list, banner, head, paths.length, attachments.length, notebookFilterActive(), notebookNow(), list.map((p) => {
 		const k = pinKind(p.link);
 		if (k.kind === "view" && k.view === "stats") return tileGlance(k.folder);
 		if (k.kind === "habits") return habitsTileGlance();
@@ -1923,15 +2023,18 @@ function renderHome(force = false) {
 		text: (p) => { const n = notes.get(p); return n && !n.binary ? n.text : null; },
 		image: tileImage,
 		open: openPin,
-		menu: tileMenu,
+		menu: (i, x, y) => tileMenu(pinMap[i] ?? i, x, y),
 		add: addTile,
 		glance: tileGlance,
 		habits: habitsTileGlance,
 		neighbors: neighborsTileGlance,
 		reorder: (from, to) => {
-			const next = pins();
-			const [moved] = next.splice(from, 1);
-			next.splice(to, 0, moved);
+			const next = [...allPins];
+			const moved = next.splice(pinMap[from], 1)[0];
+			const shown = list.filter((_, i) => i !== from);
+			const before = to < shown.length ? shown[to] : null;
+			const at = before ? next.indexOf(before) : next.length;
+			next.splice(at < 0 ? next.length : at, 0, moved);
 			savePins(next);
 		},
 	});
@@ -1994,6 +2097,7 @@ const homeBoardsPath = () => homeFile().replace(/[^/]*$/, "Home Boards.md");
 function renderHomeBoards() {
 	const box = $("homeBoards");
 	if (!box) return;
+	box.hidden = notebookFilterActive() && notebookNow() !== "journal";
 	const path = homeBoardsPath(), n = notes.get(path);
 	const note = n && !n.deleted && !n.binary && /```(board|base|wr1t3r-tasks)\b/i.test(n.text) ? n : null;
 	if (homeBoards && (!note || homeBoards.path !== path)) { homeBoards.ed.destroy(); homeBoards = null; box.replaceChildren(); }

@@ -110,7 +110,7 @@
 
 	<div id="app" hidden>
 		<nav id="notebookRail" aria-label="Notebooks">
-			<div class="nb-mark" aria-hidden="true">w</div>
+			<div class="nb-mark"><img class="nb-logo" src="/icon.svg" alt="" aria-hidden="true"></div>
 			<div id="notebookTabs" role="tablist" aria-orientation="vertical"></div>
 		</nav>
 		<aside id="sidebar">
@@ -132,6 +132,7 @@
 			<div id="notebookNav" class="notebook-nav" hidden></div>
 			<nav id="tree" aria-label="Notes"></nav>
 			<div class="side-bottom">
+				<button id="allNotesBtn" type="button" class="quiet" hidden>All notes</button>
 				<button id="signout" type="button" class="quiet">Sign out</button>
 			</div>
 		</aside>
@@ -247,14 +248,6 @@
 				<button id="status" type="button" class="quiet" title="Sync now"></button>
 			</footer>
 		</main>
-		<aside id="noteTabs" aria-label="Open notes" hidden>
-			<div class="note-tabs-head">
-				<span>Open notes</span>
-				<span id="noteTabsCount" class="note-tabs-count"></span>
-				<button id="noteTabsShut" type="button" class="quiet" aria-label="Hide open notes" title="Hide open notes">‹</button>
-			</div>
-			<div id="noteTabsBody"></div>
-		</aside>
 		<aside id="rightcol" aria-label="Calendar and contents">
 			<div id="rightFoot" class="side-bottom right-foot"></div>
 		</aside>
@@ -551,6 +544,14 @@
 				</div>
 				<div id="monthGrid" role="grid" aria-labelledby="monthTitle"></div>
 			</div>
+			<aside id="noteTabs" aria-label="Open notes" hidden>
+				<div class="note-tabs-head">
+					<span>Open notes</span>
+					<span id="noteTabsCount" class="note-tabs-count"></span>
+					<button id="noteTabsShut" type="button" class="quiet" aria-label="Hide open notes" title="Hide open notes">‹</button>
+				</div>
+				<div id="noteTabsBody"></div>
+			</aside>
 			<div id="calFilters" role="group" aria-label="Calendars to show"></div>
 			<form id="addEvent" hidden>
 				<input id="evTitle" placeholder="Title" required maxlength="500" aria-label="Event title">
