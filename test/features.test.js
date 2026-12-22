@@ -20,11 +20,23 @@ test("only false turns an area off; folders are cleaned", () => {
 });
 
 test("written settings leave out defaults and read back the same", () => {
-	const want = { features: { ...defaults.features, health: false, ocr: false }, folders: { ...defaults.folders, lists: "Tasks/" }, icons: {} };
+	const want = { features: { ...defaults.features, health: false, ocr: false }, folders: { ...defaults.folders, lists: "Tasks/" }, icons: {}, layout: "classic" };
 	const text = writeSettings("", want);
 	assert.equal(text, `---\nfeatures:\n  health: false\n  ocr: false\nfolders:\n  lists: Tasks/\n---\n${SETTINGS_BODY}`);
 	assert.deepEqual(readSettings(text), want);
 	assert.equal(writeSettings("", defaults), `---\n---\n${SETTINGS_BODY}`);
+});
+
+test("layout: notebook tabs writes only when chosen, and cleanly turns back to classic", () => {
+	assert.equal(defaults.layout, "classic");
+	const want = { ...defaults, layout: "notebooks" };
+	const text = writeSettings("", want);
+	assert.equal(text, `---\nlayout: notebooks\n---\n${SETTINGS_BODY}`);
+	assert.equal(readSettings(text).layout, "notebooks");
+	assert.equal(writeSettings(text, { ...want, layout: "classic" }), `---\n---\n${SETTINGS_BODY}`);
+	assert.equal(readSettings("---\nlayout: something-else\n---\n").layout, "classic");
+	const back = writeSettings("---\ntitle: Mine\nlayout: notebooks\nfeatures:\n  health: false\n---\n", { ...defaults, layout: "classic" });
+	assert.equal(back, "---\ntitle: Mine\n---\n");
 });
 
 test("rewriting keeps other properties and the body, and replaces the old blocks", () => {

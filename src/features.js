@@ -16,6 +16,9 @@ import { parseYaml } from "./bases.js";
 import { cleanIcon } from "./icons.js";
 
 export const SETTINGS_NAME = "Settings.md";
+// classic: the long-running layout; notebooks: notebook tabs down the left and
+// open notes down the right (Settings > Features > Layout).
+export const LAYOUTS = ["classic", "notebooks"];
 
 // Areas that can be turned off as a whole. here: [label, detail] on a build
 // with no Worker, where the part that needs one isn't offered. What isn't listed (the editor,
@@ -107,6 +110,7 @@ export function readSettings(text) {
 		features: Object.fromEntries(FEATURE_AREAS.map((a) => [a.id, a.auto ? (typeof feats[a.id] === "boolean" ? feats[a.id] : null) : feats[a.id] !== false])),
 		folders: Object.fromEntries(FOLDER_SETTINGS.map((s) => [s.id, typeof dirs[s.id] === "string" ? cleanFolder(s.id, dirs[s.id]) : s.dflt])),
 		icons: Object.fromEntries(icons),
+		layout: LAYOUTS.includes(y?.layout) ? y.layout : "classic",
 	};
 }
 
@@ -115,6 +119,7 @@ const yamlString = (s) => (/^[\w./ -]+$/.test(s) && !/^[\s-]|\s$/.test(s) && !/^
 // The YAML lines for settings, leaving out every default.
 function settingsYaml(settings) {
 	const out = [];
+	if (settings.layout === "notebooks") out.push("layout: notebooks");
 	const feats = FEATURE_AREAS.filter((a) => settings.features?.[a.id] === false || (a.auto && settings.features?.[a.id] === true));
 	if (feats.length) out.push("features:", ...feats.map((a) => `  ${a.id}: ${settings.features[a.id]}`));
 	const dirs = FOLDER_SETTINGS.map((s) => [s, cleanFolder(s.id, settings.folders?.[s.id])]).filter(([s, v]) => v !== s.dflt);
@@ -133,10 +138,11 @@ export function writeSettings(text, settings) {
 	const block = settingsYaml(settings);
 	const f = fence(lines);
 	if (!f) return ["---", ...block, "---", ...(text ? lines : [SETTINGS_BODY])].join("\n");
-	// Drop the old features: and folders: blocks (each key and its indented lines).
+	// Drop the old features:, folders:, icons: and layout: lines (each key and
+	// its indented lines).
 	const keep = [];
 	for (let i = f[0] + 1; i < f[1]; i++) {
-		if (/^(features|folders|icons)\s*:/.test(lines[i])) {
+		if (/^(features|folders|icons|layout)\s*:/.test(lines[i])) {
 			while (i + 1 < f[1] && (/^[ \t]/.test(lines[i + 1]) || !lines[i + 1].trim())) i++;
 			continue;
 		}

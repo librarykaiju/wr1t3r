@@ -109,9 +109,17 @@
 	</form>
 
 	<div id="app" hidden>
+		<nav id="notebookRail" aria-label="Notebooks">
+			<div class="nb-mark" aria-hidden="true">w</div>
+			<div id="notebookTabs" role="tablist" aria-orientation="vertical"></div>
+		</nav>
 		<aside id="sidebar">
 			<div class="side-top">
 				<h1 class="app-name">wr1t3r</h1>
+				<label id="notebookPickWrap" class="notebook-pick-wrap" title="Notebook">
+					<span>Notebook</span>
+					<select id="notebookPick" aria-label="Notebook"></select>
+				</label>
 				<input id="filter" type="search" placeholder="Search notes" aria-label="Search notes" title="Words, &quot;a phrase&quot;, path:folder, file:name, tag:x or #x, -word to leave out">
 				<button id="new" type="button" title="New note">New</button>
 				<button id="newFolder" type="button" title="New folder">Folder</button>
@@ -121,6 +129,7 @@
 				<button id="clip" type="button" data-feature="capture" title="Clip a web page as a note">Clip</button>
 				<input id="upload-input" type="file" multiple hidden>
 			</div>
+			<div id="notebookNav" class="notebook-nav" hidden></div>
 			<nav id="tree" aria-label="Notes"></nav>
 			<div class="side-bottom">
 				<button id="signout" type="button" class="quiet">Sign out</button>
@@ -136,14 +145,17 @@
 				<button id="homeBtn" type="button" class="quiet" aria-label="Home" title="Home">
 					<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>
 				</button>
+				<div id="notebookCrumb" class="notebook-crumb" hidden></div>
 				<label id="tabPickWrap" title="Open notes" hidden><span id="tabCount"></span><select id="tabPick" aria-label="Switch to an open note"></select></label>
 				<button id="closeTabBtn" type="button" class="quiet" aria-label="Close this note" title="Close this note">×</button>
-				<div id="tabs" role="tablist" aria-label="Open notes">
-					<div id="tab" class="tab" role="tab" aria-selected="true" hidden>
-						<span id="tabIcon" class="item-icon" aria-hidden="true" hidden></span>
-						<input id="path" aria-label="Note path (edit and press Enter to rename)" title="Click to rename or move" spellcheck="false" disabled>
-						<button id="bookmark" type="button" aria-label="Bookmark this note" title="Bookmark this note">☆</button>
-						<button id="closeNote" type="button" aria-label="Close note" title="Close note">×</button>
+				<div id="tabSlot" class="tab-slot">
+					<div id="tabs" role="tablist" aria-label="Open notes">
+						<div id="tab" class="tab" role="tab" aria-selected="true" hidden>
+							<span id="tabIcon" class="item-icon" aria-hidden="true" hidden></span>
+							<input id="path" aria-label="Note path (edit and press Enter to rename)" title="Click to rename or move" spellcheck="false" disabled>
+							<button id="bookmark" type="button" aria-label="Bookmark this note" title="Bookmark this note">☆</button>
+							<button id="closeNote" type="button" aria-label="Close note" title="Close note">×</button>
+						</div>
 					</div>
 				</div>
 				<span class="spacer"></span>
@@ -160,6 +172,9 @@
 				</button>
 				<button id="shareBtn" type="button" class="quiet" title="Share, copy, print or export this note" aria-label="Share or export"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4M7 11H5.5v9.5h13V11H17"/></svg></button>
 				<button id="delete" type="button" class="quiet" title="Delete note" aria-label="Delete note" disabled><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/></svg><span>Delete</span></button>
+				<button id="noteTabsBtn" type="button" class="quiet panel-btn" aria-pressed="true" aria-controls="noteTabs" aria-label="Open notes" title="Open notes">
+					<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16M4 10h16M4 15h16M4 20h10"/></svg>
+				</button>
 				<button id="rightBtn" type="button" class="quiet panel-btn" aria-pressed="true" aria-controls="rightcol">
 					<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/></svg>
 				</button>
@@ -232,6 +247,14 @@
 				<button id="status" type="button" class="quiet" title="Sync now"></button>
 			</footer>
 		</main>
+		<aside id="noteTabs" aria-label="Open notes" hidden>
+			<div class="note-tabs-head">
+				<span>Open notes</span>
+				<span id="noteTabsCount" class="note-tabs-count"></span>
+				<button id="noteTabsShut" type="button" class="quiet" aria-label="Hide open notes" title="Hide open notes">‹</button>
+			</div>
+			<div id="noteTabsBody"></div>
+		</aside>
 		<aside id="rightcol" aria-label="Calendar and contents">
 			<div id="rightFoot" class="side-bottom right-foot"></div>
 		</aside>

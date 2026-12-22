@@ -41,7 +41,8 @@ import { dropboxStorage, dropboxAppKey, dropboxSignedIn, forgetDropbox, beginDro
 import { nextcloudStorage, nextcloudSignedIn, nextcloudCreds, forgetNextcloud, connectNextcloud, serverAddress, nextcloudAllowsPage, webAppPasswordLinks, DEFAULT_FOLDER } from "./nextcloud.js";
 import { nextcloudCalendar, connectCalendar, REMINDERS_CALENDAR } from "./caldav.js";
 import { mergedCalendar, isNextcloudId, NC_PREFIX } from "./calmerge.js";
-import { FEATURE_AREAS, FOLDER_SETTINGS, readSettings, writeSettings, settingsPath, commandArea, cleanFolder } from "./features.js";
+import { FEATURE_AREAS, FOLDER_SETTINGS, LAYOUTS, readSettings, writeSettings, settingsPath, commandArea, cleanFolder } from "./features.js";
+import { NOTEBOOKS, notebookById, visibleNotebooks, notebookSections } from "./notebooks.js";
 import { isPublished, notPublishedWhy, siteOf } from "./published.js";
 import { hasNeocitiesKey } from "./neocitiespublish.js";
 import { USES, DEFAULT_USES, featuresFor, starterNotes, guideText, needsHomeScreen } from "./onboarding.js";
@@ -1395,6 +1396,7 @@ function applyFeatures() {
 	for (const a of FEATURE_AREAS) document.body.classList.toggle("no-" + a.id, !featureOn(a.id));
 	renderFeatureSettings(); // also what Search settings looks through
 	if (s.features.calendar && calendarWasOff) loadAgenda();
+	applyNotebook();
 }
 
 // Settings > Help's guide button, and the same one in Features.
@@ -1411,6 +1413,17 @@ function renderFeatureSettings() {
 	const guide = Object.assign(document.createElement("button"), { type: "button", textContent: "Getting started guide" });
 	guide.addEventListener("click", helpGuide);
 	pane.append(hint("How to use each part that's on: the Welcome note, or a new one if it's gone."), guide);
+	const layoutSeg = document.createElement("div");
+	layoutSeg.className = "seg";
+	for (const [value, label] of [["classic", "Classic"], ["notebooks", "Notebook tabs"]]) {
+		const b = document.createElement("button");
+		b.type = "button";
+		b.textContent = label;
+		b.setAttribute("aria-pressed", String((LAYOUTS.includes(s.layout) ? s.layout : "classic") === value));
+		b.addEventListener("click", () => { if (appSettings().layout !== value) saveSettings({ ...appSettings(), layout: value }).then(renderFeatureSettings); });
+		layoutSeg.append(b);
+	}
+	pane.append(h2("Layout"), layoutSeg, hint("Notebook tabs puts Notes, Write, Planner and Journal down the left, and open notes down the right. Classic leaves everything as it was; your notes stay where they are either way."));
 	for (const a of FEATURE_AREAS) {
 		if (onDropbox && a.id === "audio") continue; // transcripts and voice memos go through the Worker
 		const [label, detail] = (onDropbox && a.here) || [a.label, a.detail];
@@ -1459,6 +1472,181 @@ function renderFeatureSettings() {
 		pane.append(row);
 	}
 	pane.append(hint("These sync to every device through _wr1t3r/Settings.md, which stays out of the notes list."));
+}
+
+// ---- Notebook tabs -------------------------------------------------------------------
+//
+// Settings > Features > Layout: Notebook tabs adds the vertical notebook rail
+// on the left and moves the open-note tabs to a vertical strip on the right.
+// Everything is still the same vault, notes and commands; Classic is one click
+// away and leaves every note untouched.
+
+const NOTEBOOK_KEY = "wr1t3r-notebook", NOTE_TABS_KEY = "wr1t3r-note-tabs-shut";
+const wideNoteTabs = matchMedia("(min-width: 1100px)");
+let activeNotebook = readRaw(NOTEBOOK_KEY) || "notes";
+
+const notebooksOn = () => appSettings().layout === "notebooks";
+const notebookNow = () => (visibleNotebooks(featuresNow()).some((n) => n.id === activeNotebook) ? activeNotebook : "notes");
+
+async function setLayout(layout) {
+	if (!LAYOUTS.includes(layout) || appSettings().layout === layout) return;
+	await saveSettings({ ...appSettings(), layout });
+	toast(layout === "notebooks" ? "Notebook tabs on. Notes stay where they are." : "Classic layout on. Notes stay where they are.");
+}
+
+function setNotebook(id) {
+	if (!NOTEBOOKS.some((n) => n.id === id)) return;
+	if (!visibleNotebooks(featuresNow()).some((n) => n.id === id)) return toast("Turn that notebook's features on under Settings > Features first.");
+	activeNotebook = id;
+	storeRaw(NOTEBOOK_KEY, id);
+	applyNotebook();
+	$("app").classList.remove("menu-open");
+}
+
+function notebookActions(id) {
+	if (id === "write") return [
+		["New project", newProject, "longform"],
+		["Storyboard", () => pickFolder("corkboard"), "longform"],
+		["Outliner", () => pickFolder("outliner"), "longform"],
+		["Draft", () => pickFolder("scrivenings"), "longform"],
+		["Compile", () => pickFolder("compile"), "longform"],
+	].filter(([, , area]) => featureOn(area));
+	if (id === "planner") return [
+		["Today", () => openDaily(), "daily"],
+		["This week", () => openWeekly(), "weekly"],
+		["Month & calendar", () => openCalendar(), "monthly"],
+	].filter(([, , area]) => featureOn(area));
+	if (id === "journal") return [
+		["Log food", logFood, "health"],
+		["Open stats", () => pickFolder("stats"), "media"],
+	].filter(([, , area]) => featureOn(area));
+	return [];
+}
+
+function renderNotebookRail() {
+	const rail = $("notebookTabs"), pick = $("notebookPick");
+	if (!rail || !pick) return;
+	rail.replaceChildren();
+	pick.replaceChildren();
+	if (!notebooksOn()) return;
+	const list = visibleNotebooks(featuresNow()), current = notebookNow();
+	for (const nb of list) {
+		const b = document.createElement("button");
+		b.type = "button";
+		b.className = "nb-tab";
+		b.dataset.nb = nb.id;
+		b.setAttribute("role", "tab");
+		b.setAttribute("aria-selected", String(nb.id === current));
+		b.tabIndex = nb.id === current ? 0 : -1;
+		b.title = nb.detail;
+		const ico = document.createElement("span");
+		ico.className = "ico";
+		ico.setAttribute("aria-hidden", "true");
+		ico.textContent = nb.icon;
+		b.append(ico, document.createTextNode(nb.label));
+		b.addEventListener("click", () => setNotebook(nb.id));
+		rail.append(b);
+		pick.append(Object.assign(document.createElement("option"), { value: nb.id, textContent: nb.label, selected: nb.id === current }));
+	}
+}
+
+function renderNotebookNav() {
+	const box = $("notebookNav");
+	if (!box) return;
+	box.replaceChildren();
+	if (!notebooksOn()) { box.hidden = true; return; }
+	const nb = notebookById(notebookNow());
+	if (nb.id === "notes") { box.hidden = true; return; }
+	const items = notebookActions(nb.id);
+	const sections = notebookSections(nb.id, FEATURE_AREAS, featuresNow());
+	box.hidden = false;
+	box.title = sections.length ? sections.map((a) => a.label).join(" · ") : nb.detail;
+	const title = document.createElement("div");
+	title.className = "notebook-nav-title";
+	title.textContent = nb.label;
+	const detail = document.createElement("div");
+	detail.className = "notebook-nav-detail";
+	detail.textContent = nb.detail;
+	box.append(title, detail);
+	for (const [label, run] of items) {
+		const b = document.createElement("button");
+		b.type = "button";
+		b.textContent = label;
+		b.addEventListener("click", () => { box.hidden = true; run(); });
+		box.append(b);
+	}
+}
+
+function renderNotebookCrumb() {
+	const crumb = $("notebookCrumb");
+	if (!crumb) return;
+	const on = notebooksOn();
+	crumb.hidden = !on;
+	crumb.replaceChildren();
+	if (!on) return;
+	const nb = notebookById(notebookNow());
+	const part = (text, cls) => Object.assign(document.createElement("span"), { textContent: text, className: cls || "" });
+	crumb.append(part(nb.label, "nb-crumb-now"));
+	const cur = activeTab();
+	if (cur) crumb.append(part("›", "nb-crumb-sep"), part(tabName(cur), "nb-crumb-note"));
+}
+
+function syncNoteTabsLayout() {
+	const tabsEl = $("tabs"), slot = $("tabSlot"), body = $("noteTabsBody");
+	if (!tabsEl || !slot || !body) return;
+	const vertical = notebooksOn() && wideNoteTabs.matches;
+	if (vertical) {
+		if (tabsEl.parentElement !== body) body.append(tabsEl);
+		tabsEl.setAttribute("aria-orientation", "vertical");
+		$("noteTabs").hidden = false;
+	} else {
+		if (tabsEl.parentElement !== slot) slot.append(tabsEl);
+		tabsEl.setAttribute("aria-orientation", "horizontal");
+		$("noteTabs").hidden = true;
+	}
+	const shut = readRaw(NOTE_TABS_KEY) === "1";
+	$("app").classList.toggle("note-tabs-shut", vertical && shut);
+	const btn = $("noteTabsBtn");
+	if (btn) {
+		const shown = vertical && !shut;
+		btn.setAttribute("aria-pressed", String(shown));
+		btn.setAttribute("aria-label", shown ? "Hide open notes" : "Show open notes");
+		btn.title = btn.getAttribute("aria-label");
+	}
+}
+
+function applyNotebook() {
+	const on = notebooksOn(), id = notebookNow();
+	if (id !== activeNotebook) { activeNotebook = id; storeRaw(NOTEBOOK_KEY, id); }
+	document.body.classList.toggle("notebook-layout", on);
+	for (const nb of NOTEBOOKS) document.body.classList.toggle("nb-" + nb.id, on && nb.id === id);
+	renderNotebookRail();
+	renderNotebookNav();
+	syncNoteTabsLayout();
+	renderNotebookCrumb();
+}
+
+function showNoteTabs(on) {
+	storeRaw(NOTE_TABS_KEY, on ? null : "1");
+	syncNoteTabsLayout();
+}
+
+function setupNotebooks() {
+	$("noteTabsBtn").addEventListener("click", () => showNoteTabs(readRaw(NOTE_TABS_KEY) === "1"));
+	$("noteTabsShut").addEventListener("click", () => showNoteTabs(false));
+	$("notebookPick").addEventListener("change", () => setNotebook($("notebookPick").value));
+	$("notebookTabs").addEventListener("keydown", (e) => {
+		const list = [...$("notebookTabs").querySelectorAll("button[data-nb]")];
+		const i = list.indexOf(document.activeElement);
+		if (i < 0) return;
+		const to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: list.length - 1 }[e.key];
+		if (to == null) return;
+		e.preventDefault();
+		const id = list[(to + list.length) % list.length].dataset.nb;
+		setNotebook(id);
+		$("notebookTabs").querySelector(`button[data-nb="${id}"]`)?.focus();
+	});
+	wideNoteTabs.addEventListener("change", () => { syncNoteTabsLayout(); renderTabs(); });
 }
 
 // Saves the pins (or key's list) to the Home note (made the first time), like any edit.
@@ -2657,11 +2845,14 @@ function renderTabs() {
 		strip.append(t);
 	}
 	if (!shown.includes(editor.path)) strip.append(current);
+	if (!shown.length && $("noteTabs")?.contains(strip)) strip.append(Object.assign(document.createElement("div"), { className: "note-tabs-empty", textContent: "No open notes" }));
 	const pick = $("tabPick");
 	$("tabPickWrap").hidden = !shown.length; // phones only (CSS): with no tab strip there, it names the note too
 	$("tabCount").textContent = shown.length;
+	$("noteTabsCount").textContent = shown.length ? String(shown.length) : "";
 	pick.replaceChildren(...shown.map((p) => Object.assign(document.createElement("option"), { value: p, textContent: tabName(p), selected: p === activeTab() })));
 	requestAnimationFrame(() => (folderTab ? strip.querySelector(".current") : current)?.scrollIntoView?.({ block: "nearest", inline: "nearest" }));
+	renderNotebookCrumb();
 	renderRefPick();
 }
 
@@ -3888,6 +4079,9 @@ function allCommands() {
 		["Add this note to my website", () => setPublished(editor.path, true), "publish website site web share public", true],
 		["Remove this note from my website", () => setPublished(editor.path, false), "unpublish website site web private hide", true],
 		["Settings", () => openSettings($("settings").hidden), "preferences theme gear"],
+		...NOTEBOOKS.map((nb) => [`Switch to the ${nb.label} notebook`, () => setNotebook(nb.id), `notebooks tabs workspace ${nb.label.toLowerCase()}`]),
+		["Use the classic layout", () => setLayout("classic"), "notebooks tabs layout off revert"],
+		["Use notebook tabs", () => setLayout("notebooks"), "notebooks tabs layout workspace"],
 		["Getting started", openGuide, "help guide welcome tips how to tutorial manual"],
 		...[...document.querySelectorAll("#setTabs [data-tab]")].map((b) => ["Settings: " + b.textContent, () => openSettings(true, b.dataset.tab), "preferences options"]),
 		["Change hotkeys", editHotkeys, "keyboard shortcuts keys bindings"],
@@ -8430,6 +8624,7 @@ async function start() {
 	setupAgenda();
 	setupToc();
 	setupColumns();
+	setupNotebooks();
 	refreshKeyboardBar = setupKeyboardBar($("app"), activeView);
 	// With no Worker, Harper checks on this device (src/localgrammar.js).
 	setupGrammar(onDropbox ? (text) => import("./localgrammar.js").then((g) => g.checkHere(text)) : (text) => api.grammar(text), grammarTrouble);
