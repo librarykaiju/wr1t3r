@@ -51,16 +51,43 @@ test("tasks are found by tag (nested tags count), outside templates", () => {
 	assert.equal(noteDay("content/Projects.md"), null);
 });
 
-test("a day's list: due, done or written that day, plus overdue on today", () => {
+test("a day's list: due, done or written that day, plus open critical and overdue on today", () => {
 	const today = "2026-09-30";
 	const r = taskList(notes, readConfig("show: all"), { path: "content/_daily/2026-09-30.md", today });
 	assert.equal(r.title, "Critical Tasks");
 	assert.equal(r.day, "2026-09-30");
-	assert.deepEqual(r.groups[0].tasks.map((t) => t.text), ["late thing #crit 📅 2026-09-28", "sub #crit/work 📅 2026-09-30", "write intro #crit", "done today #crit ✅ 2026-09-30"]);
+	assert.deepEqual(r.groups[0].tasks.map((t) => t.text), ["late thing #crit 📅 2026-09-28", "sub #crit/work 📅 2026-09-30", "call Sam #crit 📅 2026-10-02", "write intro #crit", "no date #crit", "done today #crit ✅ 2026-09-30"]);
 	// Another day doesn't carry overdue tasks.
 	assert.equal(onDay({ due: "2026-09-28", done: false, path: "x.md" }, "2026-09-29", today), false);
 	// Outside a daily note, day: note means every task.
 	assert.equal(taskList(notes, readConfig(""), { path: "content/Projects.md", today }).count, 5);
+});
+
+test("a #todo due today or later counts as #crit; undated or overdue ones stay #todo", () => {
+	const due = {
+		"a.md": "- [ ] today #todo 📅 2026-09-30\n- [ ] later #todo 📅 2026-10-02\n- [ ] past #todo 📅 2026-09-29\n- [ ] someday #todo\n- [ ] fixed #crit\n",
+	};
+	const opts = { path: "x.md", today: "2026-09-30" };
+	const crit = taskList(due, readConfig("list: crit\nday: all"), opts);
+	assert.deepEqual(crit.groups[0].tasks.map((t) => t.text), ["today #todo 📅 2026-09-30", "later #todo 📅 2026-10-02", "fixed #crit"]);
+	const todo = taskList(due, readConfig("list: todo\nday: all"), opts);
+	assert.deepEqual(todo.groups[0].tasks.map((t) => t.text), ["past #todo 📅 2026-09-29", "someday #todo"]);
+});
+
+test("critical tasks stay on today's daily note until done; a #todo due later carries with them", () => {
+	const daily = {
+		"daily/2026-09-29.md": "- [ ] old #crit\n- [x] finished #crit ✅ 2026-09-29\n- [ ] report #todo 📅 2026-10-02\n- [ ] someday #todo\n",
+		"daily/2026-09-30.md": "# Day\n",
+	};
+	const opts = { path: "daily/2026-09-30.md", today: "2026-09-30" };
+	const crit = taskList(daily, readConfig("list: crit"), opts);
+	assert.deepEqual(crit.groups[0].tasks.map((t) => t.text), ["report #todo 📅 2026-10-02", "old #crit"]);
+	const todo = taskList(daily, readConfig("list: todo"), opts);
+	assert.equal(todo.count, 0);
+	// A done task doesn't carry to the next day.
+	assert.equal(onDay({ text: "finished #crit", due: null, done: true, doneOn: "2026-09-29", path: "daily/2026-09-29.md" }, "2026-09-30", "2026-09-30"), false);
+	// Nor does an undated #todo.
+	assert.equal(onDay({ text: "someday #todo", due: null, done: false, path: "daily/2026-09-29.md" }, "2026-09-30", "2026-09-30"), false);
 });
 
 test("grouping by due date puts overdue and today first", () => {
@@ -70,6 +97,7 @@ test("grouping by due date puts overdue and today first", () => {
 
 test("shown text, and a task added from a view", () => {
 	assert.equal(shownText("call Sam #crit 📅 2026-10-02", "crit"), "call Sam");
+	assert.equal(shownText("report #todo 📅 2026-10-02", "crit"), "report");
 	assert.equal(shownText("sub #crit/work", "crit"), "sub #crit/work");
 	assert.equal(newTaskLine("buy stamps", "todo", "2026-09-30"), "- [ ] buy stamps #todo 📅 2026-09-30");
 	assert.equal(newTaskLine("- [ ] buy #todo", "todo", null), "- [ ] buy #todo");
