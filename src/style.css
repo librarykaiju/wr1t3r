@@ -2771,6 +2771,7 @@ body.notebook-layout:not(.nb-planner) #today { display: none !important; }
 }
 body.notebook-layout #noteTabs:not([hidden]) { display: flex; }
 #rightcol #noteTabs { order: -1; }
+#rightcol > #noteTabs { margin: 12px 14px 10px; } /* with the calendar off */
 #app.note-tabs-shut #noteTabs { display: none !important; }
 /* Notebook layout: the right column's default below the calendar is Open
    notes. A date clicked on the calendar opens the agenda in its place. */
