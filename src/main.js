@@ -1599,7 +1599,7 @@ function renderNotebookRail() {
 		const ico = document.createElement("span");
 		ico.className = "ico";
 		ico.setAttribute("aria-hidden", "true");
-		ico.textContent = nb.icon;
+		ico.innerHTML = nb.svg;
 		b.append(ico, document.createTextNode(nb.label));
 		b.addEventListener("click", () => setNotebook(nb.id));
 		return b;

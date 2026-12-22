@@ -2727,7 +2727,8 @@ body.notebook-layout #notebookRail { display: flex; }
 	width: 82px; height: 82px; flex: none; margin: 0 auto; padding: 8px 4px; border: 2px solid transparent; border-radius: 14px;
 	background: none; color: var(--muted); font: 600 12px/1.15 var(--sans); cursor: pointer;
 }
-.nb-tab .ico { font-size: 22px; line-height: 1; }
+.nb-tab .ico { display: grid; place-items: center; width: 27px; height: 27px; }
+.nb-tab .ico svg { display: block; width: 27px; height: 27px; }
 .nb-tab:hover { background: var(--sel); color: var(--fg); }
 .nb-tab[aria-selected="true"] { color: var(--fg); border-color: var(--fg); }
 .nb-tab[data-nb="notes"][aria-selected="true"] { background: color-mix(in srgb, var(--f1) 16%, var(--card)); box-shadow: inset 4px 0 0 var(--f1); }
@@ -2741,7 +2742,8 @@ body.notebook-layout #notebookRail { display: flex; }
 	min-height: 54px; padding: 5px 2px; border: 1.5px solid transparent; border-radius: 10px;
 	background: var(--card); color: var(--muted); font: 600 10.5px/1.1 var(--sans); cursor: pointer;
 }
-.nb-pick-tab .ico { font-size: 17px; line-height: 1; }
+.nb-pick-tab .ico { display: grid; place-items: center; width: 20px; height: 20px; }
+.nb-pick-tab .ico svg { display: block; width: 20px; height: 20px; }
 .nb-pick-tab[aria-selected="true"] { color: var(--fg); border-color: var(--fg); }
 .nb-pick-tab[data-nb="notes"][aria-selected="true"] { background: color-mix(in srgb, var(--f1) 16%, var(--card)); box-shadow: inset 3px 0 0 var(--f1); }
 .nb-pick-tab[data-nb="write"][aria-selected="true"] { background: color-mix(in srgb, var(--f2) 18%, var(--card)); box-shadow: inset 3px 0 0 var(--f2); }
