@@ -1696,13 +1696,21 @@ function renderNotebookCrumb() {
 function syncNoteTabsLayout() {
 	const tabsEl = $("tabs"), slot = $("tabSlot"), body = $("noteTabsBody");
 	if (!tabsEl || !slot || !body) return;
-	const vertical = notebooksOn() && wideNoteTabs.matches;
+	// With the right column folded away the tabs go back to the header, so an
+	// open note is always in reach.
+	const vertical = notebooksOn() && wideNoteTabs.matches && !rightShut();
+	const home = vertical ? body : slot, moved = tabsEl.parentElement !== home;
 	if (vertical) {
-		if (tabsEl.parentElement !== body) body.append(tabsEl);
+		// Under the month, or straight in the column when the calendar is off
+		// (its whole panel is hidden then).
+		const strip = $("noteTabs");
+		if (featureOn("calendar")) { if (strip.parentElement !== $("agenda")) $("calMonth").after(strip); }
+		else if (strip.parentElement !== $("rightcol")) $("rightcol").prepend(strip);
+		if (moved) body.append(tabsEl);
 		tabsEl.setAttribute("aria-orientation", "vertical");
 		$("noteTabs").hidden = false;
 	} else {
-		if (tabsEl.parentElement !== slot) slot.append(tabsEl);
+		if (moved) slot.append(tabsEl);
 		tabsEl.setAttribute("aria-orientation", "horizontal");
 		$("noteTabs").hidden = true;
 	}
@@ -1715,6 +1723,7 @@ function syncNoteTabsLayout() {
 		btn.setAttribute("aria-label", shown ? "Hide open notes" : "Show open notes");
 		btn.title = btn.getAttribute("aria-label");
 	}
+	if (moved && editor) renderTabs(); // "No open notes" shows only in the column
 }
 
 function applyNotebook() {
@@ -1734,11 +1743,12 @@ function applyNotebook() {
 function showNoteTabs(on) {
 	if (on) closeDateAgenda();
 	storeRaw(NOTE_TABS_KEY, on ? null : "1");
-	syncNoteTabsLayout();
+	if (on && rightShut()) showRight(true); // also lays the tabs out
+	else syncNoteTabsLayout();
 }
 
 function setupNotebooks() {
-	$("noteTabsBtn").addEventListener("click", () => showNoteTabs(readRaw(NOTE_TABS_KEY) === "1"));
+	$("noteTabsBtn").addEventListener("click", () => showNoteTabs(rightShut() || readRaw(NOTE_TABS_KEY) === "1"));
 	$("noteTabsShut").addEventListener("click", () => showNoteTabs(false));
 	$("allNotesBtn").addEventListener("click", () => { showAllNotes = !showAllNotes; applyNotebook(); });
 	const moveNb = (e) => {
@@ -7849,6 +7859,7 @@ function layoutColumns() {
 	fold.setAttribute("aria-expanded", String(!agendaFolded()));
 	fold.setAttribute("aria-label", agendaFolded() ? "Show the agenda" : "Hide the agenda");
 	fold.title = fold.getAttribute("aria-label");
+	syncNoteTabsLayout();
 	if (cols) openAgenda(true);
 	else if (!$("agenda").hidden) openAgenda(false);
 }
