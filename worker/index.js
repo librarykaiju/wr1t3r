@@ -89,7 +89,12 @@
 //                                  assistant" at the end of today's daily note (in
 //                                  TIMEZONE), made from _templates/daily.md if need be
 //                                  -> {"path", "version", "created"}. Adds only: nothing
-//                                  already in the note changes. See src/assistantdaily.js.
+//                                  already in the note changes. ASSISTANT_HEADING sets the
+//                                  section's heading. See src/assistantdaily.js.
+//   POST   /api/assistant/todo     JSON {text}: open task lines ("- [ ] ...") only, added
+//                                  to the end of ASSISTANT_TODO (default
+//                                  content/docs/To Do's.md), #todo added where a line has
+//                                  neither #todo nor #crit -> {"path", "version"}. Adds only.
 
 import { r2Backend } from "./r2.js";
 import { githubBackend } from "./github.js";
@@ -112,7 +117,7 @@ import { INBOX, captureEntry, appendCapture, stamp } from "../src/capture.js";
 import { readPush, hasData, applyPush, healthNotePath, newHealthNote } from "../src/healthpush.js";
 import { findTemplate, renderTemplate, DAILY_FOLDER } from "../src/daily.js";
 import { ownFolderIn } from "../src/build.js";
-import { cleanAddition, appendToSection } from "../src/assistantdaily.js";
+import { cleanAddition, appendToSection, headingFrom, cleanTasks, appendTasks } from "../src/assistantdaily.js";
 
 // Matches READ_BATCH in src/sync.js.
 const READ_BATCH = 25;
@@ -202,7 +207,7 @@ const ASSISTANT_FOLDER = "content/assistant/";
 function isAssistantRoute(request, url) {
 	const m = request.method;
 	const p = url.pathname;
-	return (p === "/api/files" && m === "GET") || (p === "/api/files/read" && m === "POST") || (p === "/api/file" && m === "PUT") || (p === "/api/assistant/daily" && m === "POST");
+	return (p === "/api/files" && m === "GET") || (p === "/api/files/read" && m === "POST") || (p === "/api/file" && m === "PUT") || ((p === "/api/assistant/daily" || p === "/api/assistant/todo") && m === "POST");
 }
 function assistantFolder(env) {
 	let folder = String(env.ASSISTANT_FOLDER || ASSISTANT_FOLDER).trim().replace(/^\/+/, "");
@@ -217,6 +222,7 @@ async function assistantApi(request, env, url) {
 	const outside = (path) => isExcluded(path) || !(String(path).startsWith(folder) || readable(String(path)));
 	try {
 		if (url.pathname === "/api/assistant/daily") return json(await assistantDaily(request, backend(env), env, isExcluded));
+		if (url.pathname === "/api/assistant/todo") return json(await assistantTodo(request, backend(env), env, isExcluded));
 		return (await api(request, backend(env), url, outside)) || json({ error: "Not found" }, 404);
 	} catch (err) {
 		if (err instanceof HttpError) return json({ error: err.message, ...err.extra }, err.status);
@@ -449,10 +455,28 @@ async function assistantDaily(request, store, env, isExcluded) {
 			const [y, m, d] = day.split("-").map(Number);
 			text = tf ? renderTemplate(new TextDecoder().decode(tf.bytes), { title: day, date: new Date(y, m - 1, d, 12) }).text : `# ${day}\n`;
 		}
-		const r = await store.write(path, new TextEncoder().encode(appendToSection(text, addition)), f ? f.version : null);
+		const r = await store.write(path, new TextEncoder().encode(appendToSection(text, addition, headingFrom(env.ASSISTANT_HEADING))), f ? f.version : null);
 		if (r.ok) return { path, version: r.version, created: !f };
 	}
 	throw new HttpError(409, "Today's daily note kept changing; try again");
+}
+
+// POST /api/assistant/todo: task lines added to the end of the To Do's note
+// (made if it isn't there). Read and conditional write, tried again if a
+// sync wrote the note in between.
+async function assistantTodo(request, store, env, isExcluded) {
+	const body = await request.json().catch(() => null);
+	const tasks = cleanTasks(body?.text);
+	if (!tasks) throw new HttpError(400, 'Send JSON {text}: open task lines only, "- [ ] ..."');
+	const path = String(env.ASSISTANT_TODO || "content/docs/To Do's.md").trim().replace(/^\/+/, "");
+	if (!isNotePath(path) || isExcluded(path)) throw new HttpError(500, "ASSISTANT_TODO isn't a note wr1t3r can write");
+	for (let i = 0; i < 4; i++) {
+		const f = await store.read(path);
+		const text = f ? new TextDecoder().decode(f.bytes) : "";
+		const r = await store.write(path, new TextEncoder().encode(appendTasks(text, tasks)), f ? f.version : null);
+		if (r.ok) return { path, version: r.version };
+	}
+	throw new HttpError(409, "The To Do's note kept changing; try again");
 }
 
 function unquote(v) {

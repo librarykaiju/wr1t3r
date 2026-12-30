@@ -27,3 +27,27 @@ test("cleanAddition refuses empty or huge text and keeps headings inside the sec
 	assert.equal(cleanAddition("# Big\n## Mid\n### small\nok"), "### Big\n### Mid\n### small\nok");
 	assert.equal(cleanAddition("a\r\nb\n\n"), "a\nb");
 });
+
+import { headingFrom, cleanTasks, appendTasks } from "../src/assistantdaily.js";
+
+test("headingFrom takes a ## heading and nothing else", () => {
+	assert.equal(headingFrom("## From Apollo"), "## From Apollo");
+	assert.equal(headingFrom(""), ASSISTANT_HEADING);
+	assert.equal(headingFrom("# Big"), ASSISTANT_HEADING);
+	assert.equal(headingFrom("### small"), ASSISTANT_HEADING);
+	assert.equal(appendToSection("x\n", "- a", "## From Apollo"), "x\n\n## From Apollo\n- a\n");
+});
+
+test("cleanTasks takes open task lines only and tags untagged ones #todo", () => {
+	assert.equal(cleanTasks("- [ ] call Sam\n- [ ] fix roof #crit 📅 2026-12-30\n"), "- [ ] call Sam #todo\n- [ ] fix roof #crit 📅 2026-12-30");
+	assert.equal(cleanTasks("- [ ] renew card 📅 2027-01-04"), "- [ ] renew card #todo 📅 2027-01-04");
+	assert.equal(cleanTasks("- [ ] a\nsome note"), null, "a non-task line refuses the lot");
+	assert.equal(cleanTasks("- [x] done"), null);
+	assert.equal(cleanTasks("## Heading"), null);
+	assert.equal(cleanTasks(""), null);
+});
+
+test("appendTasks adds to the end and keeps the note's text", () => {
+	assert.equal(appendTasks("# To Do's\n- [ ] old #todo\n\n", "- [ ] new #todo"), "# To Do's\n- [ ] old #todo\n- [ ] new #todo\n");
+	assert.equal(appendTasks("", "- [ ] new #todo"), "- [ ] new #todo\n");
+});

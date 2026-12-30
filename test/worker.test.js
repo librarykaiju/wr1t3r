@@ -337,3 +337,15 @@ test("POST /api/assistant/daily adds to today's daily note, made from the templa
 	const other = await worker.fetch(new Request("https://w/api/assistant/daily", { method: "POST", body: "{}", headers: { Authorization: "Bearer c" } }), { ...e, CAPTURE_TOKEN: "c" });
 	assert.equal(other.status, 401, "other narrow tokens don't open it");
 });
+
+test("POST /api/assistant/todo adds task lines to the To Do's note only", async () => {
+	const e = { ASSISTANT_TOKEN: "s", ASSISTANT_HEADING: "## From Apollo", VAULT: fakeBucket({ "content/docs/To Do's.md": "- [ ] old #todo\n", "content/docs/Critical Tasks.md": "- [ ] c #crit\n" }) };
+	const post = (text, path = "/api/assistant/todo") => worker.fetch(new Request("https://w" + path, { method: "POST", body: JSON.stringify({ text }), headers: { Authorization: "Bearer s" } }), e);
+	const r = await post("- [ ] buy filter\n- [ ] call Sam #crit 📅 2026-12-30");
+	assert.equal(r.status, 200);
+	assert.equal(new TextDecoder().decode(e.VAULT.map.get("content/docs/To Do's.md").body), "- [ ] old #todo\n- [ ] buy filter #todo\n- [ ] call Sam #crit 📅 2026-12-30\n");
+	assert.equal((await post("just a note")).status, 400, "tasks only");
+	assert.equal(new TextDecoder().decode(e.VAULT.map.get("content/docs/Critical Tasks.md").body), "- [ ] c #crit\n", "other lists untouched");
+	const d = await (await post("- noted", "/api/assistant/daily")).json();
+	assert.ok(new TextDecoder().decode(e.VAULT.map.get(d.path).body).includes("## From Apollo\n- noted\n"), "ASSISTANT_HEADING names the daily section");
+});

@@ -33,6 +33,10 @@ ASSISTANT_FOLDER = "content/assistant"
 # is exact-case, and the daily folder has been _daily/, Daily/ and daily/
 # over time, so all three are listed.
 ASSISTANT_READ = "content/docs/Critical Tasks.md, content/docs/To Do's.md, content/daily/????-??-??.md, content/Daily/????-??-??.md, content/_daily/????-??-??.md"
+# The assistant's name on what it adds to the daily note (a "## " heading),
+# and the task list it may add tasks to.
+ASSISTANT_HEADING = "## From Apollo"
+ASSISTANT_TODO = "content/docs/To Do's.md"
 # The whole bucket is copied hourly into this folder at the top of Google
 # Drive (worker/backup.js); remove the line to stop. Uses the Google sign-in
 # below, which needs the Drive scope.
