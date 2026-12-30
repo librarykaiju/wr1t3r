@@ -313,3 +313,27 @@ test("ASSISTANT_READ lets ASSISTANT_TOKEN list and read more notes, never write 
 	assert.equal(new TextDecoder().decode(e.VAULT.map.get("content/docs/To Do's.md").body), "todo");
 	assert.equal(e.VAULT.map.has("content/Daily/2026-12-31.md"), false);
 });
+
+test("POST /api/assistant/daily adds to today's daily note, made from the template, and nothing else", async () => {
+	const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+	const e = {
+		ASSISTANT_TOKEN: "s",
+		VAULT: fakeBucket({ "content/_templates/daily.md": "---\ndate: <% tp.date.now(\"YYYY-MM-DD\") %>\n---\n# <% tp.file.title %>\n", "content/daily/2026-01-01.md": "old", [`content/daily/${day} Health.md`]: "steps" }),
+	};
+	const add = (text, token = "s") => worker.fetch(new Request("https://w/api/assistant/daily", { method: "POST", body: JSON.stringify({ text }), headers: { Authorization: "Bearer " + token } }), e);
+	const r = await add("- [ ] call Sam #todo");
+	assert.equal(r.status, 200);
+	const out = await r.json();
+	assert.equal(out.path, `content/daily/${day}.md`);
+	assert.equal(out.created, true);
+	const made = new TextDecoder().decode(e.VAULT.map.get(out.path).body);
+	assert.equal(made, `---\ndate: ${day}\n---\n# ${day}\n\n## From the assistant\n- [ ] call Sam #todo\n`);
+	assert.equal((await (await add("- noted")).json()).created, false);
+	assert.ok(new TextDecoder().decode(e.VAULT.map.get(out.path).body).endsWith("- [ ] call Sam #todo\n- noted\n"));
+	assert.equal(new TextDecoder().decode(e.VAULT.map.get(`content/daily/${day} Health.md`).body), "steps", "health note untouched");
+	assert.equal(new TextDecoder().decode(e.VAULT.map.get("content/daily/2026-01-01.md").body), "old");
+	assert.equal((await add("")).status, 400);
+	assert.equal((await add("x", "nope")).status, 401);
+	const other = await worker.fetch(new Request("https://w/api/assistant/daily", { method: "POST", body: "{}", headers: { Authorization: "Bearer c" } }), { ...e, CAPTURE_TOKEN: "c" });
+	assert.equal(other.status, 401, "other narrow tokens don't open it");
+});
