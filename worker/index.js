@@ -81,8 +81,10 @@
 //                                  ASSISTANT_FOLDER (default content/assistant/): it opens
 //                                  GET /api/files, POST /api/files/read and PUT /api/file
 //                                  (create or replace, with the usual If-Match), and only
-//                                  for notes inside that folder. No delete, no attachments,
-//                                  no other route, nothing outside the folder.
+//                                  for notes inside that folder. ASSISTANT_READ adds notes it
+//                                  may list and read but never write (comma separated; "*"
+//                                  and "?" match within one folder level). No delete, no
+//                                  attachments, no other route.
 
 import { r2Backend } from "./r2.js";
 import { githubBackend } from "./github.js";
@@ -203,13 +205,33 @@ async function assistantApi(request, env, url) {
 	const folder = assistantFolder(env);
 	if (folder === "/") return json({ error: "ASSISTANT_FOLDER can't be the whole vault" }, 500);
 	const isExcluded = excluded(env);
-	const outside = (path) => isExcluded(path) || !String(path).startsWith(folder);
+	const readable = request.method === "PUT" ? () => false : readOnlyMatcher(env.ASSISTANT_READ);
+	const outside = (path) => isExcluded(path) || !(String(path).startsWith(folder) || readable(String(path)));
 	try {
 		return (await api(request, backend(env), url, outside)) || json({ error: "Not found" }, 404);
 	} catch (err) {
 		if (err instanceof HttpError) return json({ error: err.message, ...err.extra }, err.status);
 		return json({ error: String(err?.message || err) }, 500);
 	}
+}
+
+// ASSISTANT_READ as a test: each entry is a note path, a folder (ends in
+// "/", everything under it), or a pattern where "*" is any run of characters
+// and "?" one character, neither crossing a "/" ("content/Daily/????-??-??.md"
+// is the daily notes but not "2026-12-30 Health.md" beside them). Exact case,
+// like the folder.
+function readOnlyMatcher(setting) {
+	const entries = String(setting || "")
+		.split(",")
+		.map((e) => e.trim().replace(/^\/+/, ""))
+		.filter(Boolean);
+	const tests = entries.map((e) => {
+		if (e.endsWith("/")) return (p) => p.startsWith(e);
+		if (!/[*?]/.test(e)) return (p) => p === e;
+		const re = new RegExp("^" + e.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]") + "$");
+		return (p) => re.test(p);
+	});
+	return (path) => tests.some((t) => t(path));
 }
 
 function backend(env) {
