@@ -25,6 +25,9 @@ ARTICLES_FOLDER = "content/docs/articles"
 # Where video transcripts made at home go (TRANSCRIPTS_TOKEN opens only this
 # folder; Reader's adfinder/ writes them).
 TRANSCRIPTS_FOLDER = "content/docs/transcripts"
+# An AI assistant's own notes (ASSISTANT_TOKEN opens only this folder: list,
+# read and write, no delete). Keep it out of the website too.
+ASSISTANT_FOLDER = "content/assistant"
 # The whole bucket is copied hourly into this folder at the top of Google
 # Drive (worker/backup.js); remove the line to stop. Uses the Google sign-in
 # below, which needs the Drive scope.

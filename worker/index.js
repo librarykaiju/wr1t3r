@@ -77,6 +77,12 @@
 //                                  "Saved articles in wr1t3r"). TRANSCRIPTS_TOKEN opens the
 //                                  same inside TRANSCRIPTS_FOLDER (default docs/transcripts/),
 //                                  for video transcripts made at home (Reader's adfinder/)
+//   ASSISTANT_TOKEN                a secret for an AI assistant's own folder,
+//                                  ASSISTANT_FOLDER (default content/assistant/): it opens
+//                                  GET /api/files, POST /api/files/read and PUT /api/file
+//                                  (create or replace, with the usual If-Match), and only
+//                                  for notes inside that folder. No delete, no attachments,
+//                                  no other route, nothing outside the folder.
 
 import { r2Backend } from "./r2.js";
 import { githubBackend } from "./github.js";
@@ -113,7 +119,10 @@ export default {
 		const capturing = url.pathname === "/api/capture" && request.method === "POST";
 		const article = isNewNoteIn(request, url, env.ARTICLES_FOLDER || ARTICLES_FOLDER);
 		const transcript = isNewNoteIn(request, url, env.TRANSCRIPTS_FOLDER || TRANSCRIPTS_FOLDER);
-		if (!(await authorized(request, env.WR1T3R_TOKEN)) && !(health && (await authorized(request, env.HEALTH_TOKEN))) && !(capturing && (await authorized(request, env.CAPTURE_TOKEN))) && !(article && (await authorized(request, env.ARTICLES_TOKEN))) && !(transcript && (await authorized(request, env.TRANSCRIPTS_TOKEN)))) return json({ error: "Unauthorized" }, 401);
+		if (!(await authorized(request, env.WR1T3R_TOKEN))) {
+			if (isAssistantRoute(request, url) && (await authorized(request, env.ASSISTANT_TOKEN))) return await assistantApi(request, env, url);
+			if (!(health && (await authorized(request, env.HEALTH_TOKEN))) && !(capturing && (await authorized(request, env.CAPTURE_TOKEN))) && !(article && (await authorized(request, env.ARTICLES_TOKEN))) && !(transcript && (await authorized(request, env.TRANSCRIPTS_TOKEN)))) return json({ error: "Unauthorized" }, 401);
+		}
 		try {
 			if (url.pathname === "/api/fetch" && request.method === "GET") return await proxyFetch(url.searchParams.get("url"), env);
 			const feed = await feedApi(request, env, url);
@@ -172,6 +181,35 @@ function isNewNoteIn(request, url, folderSetting) {
 	if (!folder.endsWith("/")) folder += "/";
 	const path = url.searchParams.get("path") || "";
 	return folder !== "/" && path.startsWith(folder) && isNotePath(path);
+}
+
+// ASSISTANT_TOKEN's routes: list, read and write notes, inside
+// ASSISTANT_FOLDER only. Everything else that folder's notes don't pass
+// through counts as excluded, so the list leaves it out and a read or write
+// of it is refused, the same way EXCLUDE works. The match is exact-case:
+// R2 keys are, so "Content/assistant/x.md" is another note, outside.
+const ASSISTANT_FOLDER = "content/assistant/";
+function isAssistantRoute(request, url) {
+	const m = request.method;
+	const p = url.pathname;
+	return (p === "/api/files" && m === "GET") || (p === "/api/files/read" && m === "POST") || (p === "/api/file" && m === "PUT");
+}
+function assistantFolder(env) {
+	let folder = String(env.ASSISTANT_FOLDER || ASSISTANT_FOLDER).trim().replace(/^\/+/, "");
+	if (!folder.endsWith("/")) folder += "/";
+	return folder;
+}
+async function assistantApi(request, env, url) {
+	const folder = assistantFolder(env);
+	if (folder === "/") return json({ error: "ASSISTANT_FOLDER can't be the whole vault" }, 500);
+	const isExcluded = excluded(env);
+	const outside = (path) => isExcluded(path) || !String(path).startsWith(folder);
+	try {
+		return (await api(request, backend(env), url, outside)) || json({ error: "Not found" }, 404);
+	} catch (err) {
+		if (err instanceof HttpError) return json({ error: err.message, ...err.extra }, err.status);
+		return json({ error: String(err?.message || err) }, 500);
+	}
 }
 
 function backend(env) {
