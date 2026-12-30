@@ -220,3 +220,96 @@ test("PUT /api/file also takes ARTICLES_TOKEN, only to make a new note in docs/a
 	const r2 = await worker.fetch(new Request("https://w/api/file?path=" + encodeURIComponent("Reading/Saved/x.md"), { method: "PUT", body: "x", headers: { Authorization: "Bearer a", "If-None-Match": "*" } }), moved);
 	assert.equal(r2.status, 200, "ARTICLES_FOLDER moves it");
 });
+
+test("ASSISTANT_TOKEN lists, reads and writes notes in content/assistant/ only", async () => {
+	const files = {
+		"content/assistant/owners-manual.md": "me",
+		"content/assistant/routines/morning.md": "am",
+		"content/daily/2026-12-30.md": "day",
+		"content/health/2026-12-30 Health.md": "steps",
+		"content/assistantX/x.md": "x",
+		"Content/assistant/y.md": "y",
+		"content/assistant/p.png": "PNG",
+	};
+	const e = { WR1T3R_TOKEN: "t", ASSISTANT_TOKEN: "s", ARTICLES_TOKEN: "a", VAULT: fakeBucket(files) };
+	const as = (path, init = {}, token = "s") => worker.fetch(new Request("https://w" + path, { ...init, headers: { Authorization: "Bearer " + token, ...init.headers } }), e);
+	const put = (path, headers) => as("/api/file?path=" + encodeURIComponent(path), { method: "PUT", body: "new", headers });
+	const read = (paths) => as("/api/files/read", { method: "POST", body: JSON.stringify({ paths }) });
+
+	const list = await as("/api/files");
+	assert.equal(list.status, 200);
+	assert.deepEqual((await list.json()).files.map((f) => f.path), ["content/assistant/owners-manual.md", "content/assistant/routines/morning.md"], "only its folder's notes");
+
+	const r = await read(["content/assistant/owners-manual.md"]);
+	assert.equal(r.status, 200);
+	assert.equal(Buffer.from((await r.json()).files[0].data, "base64").toString(), "me");
+	for (const p of ["content/daily/2026-12-30.md", "content/health/2026-12-30 Health.md", "content/assistantX/x.md", "Content/assistant/y.md", "content/assistant/../daily/2026-12-30.md"])
+		assert.equal((await read([p])).status, 400, "can't read " + p);
+	assert.equal((await read(["content/assistant/owners-manual.md", "content/daily/2026-12-30.md"])).status, 400, "one path outside fails the batch");
+
+	assert.equal((await put("content/assistant/log/2026-12-30.md", { "If-None-Match": "*" })).status, 200, "creates");
+	assert.equal((await put("content/assistant/owners-manual.md", { "If-Match": "e-content/assistant/owners-manual.md" })).status, 200, "replaces with If-Match");
+	// (A stale If-Match is a 412 from the store itself; test/storage.test.js.)
+	assert.equal((await put("content/assistant/routines/morning.md")).status, 428, "a blind write is refused");
+	for (const p of ["content/daily/new.md", "content/assistantX/new.md", "Content/assistant/new.md", "content/assistant/../daily/new.md", "content/assistant/.hidden.md"])
+		assert.equal((await put(p, { "If-None-Match": "*" })).status, 400, "can't write " + p);
+	assert.equal(new TextDecoder().decode(e.VAULT.map.get("content/daily/2026-12-30.md").body), "day", "nothing outside changed");
+
+	const del = await as("/api/file?path=" + encodeURIComponent("content/assistant/owners-manual.md"), { method: "DELETE", headers: { "If-Match": "e2-content/assistant/owners-manual.md" } });
+	assert.equal(del.status, 401, "no deleting");
+	assert.equal((await as("/api/attachments")).status, 401, "no attachments");
+	assert.equal((await as("/api/attachment?path=content%2Fassistant%2Fp.png")).status, 401);
+	assert.equal((await as("/api/capture", { method: "POST", body: "x" })).status, 401, "no other routes");
+	assert.equal((await as("/api/backup")).status, 401);
+	assert.equal((await as("/api/calendar/agenda")).status, 401);
+	assert.equal((await as("/api/files", {}, "a")).status, 401, "ARTICLES_TOKEN doesn't open it");
+	assert.equal((await as("/api/files", {}, "t")).status, 200, "WR1T3R_TOKEN still sees everything");
+});
+
+test("ASSISTANT_FOLDER moves the assistant's folder, and EXCLUDE still applies inside it", async () => {
+	const e = { WR1T3R_TOKEN: "t", ASSISTANT_TOKEN: "s", ASSISTANT_FOLDER: "/Notes/AI", EXCLUDE: "Notes/AI/private/", VAULT: fakeBucket({ "Notes/AI/a.md": "a", "Notes/AI/private/b.md": "b", "content/assistant/c.md": "c" }) };
+	const r = await worker.fetch(new Request("https://w/api/files", { headers: { Authorization: "Bearer s" } }), e);
+	assert.deepEqual((await r.json()).files.map((f) => f.path), ["Notes/AI/a.md"]);
+});
+
+test("ASSISTANT_TOKEN does nothing when ASSISTANT_FOLDER is the whole vault, or when the secret is unset", async () => {
+	const whole = { WR1T3R_TOKEN: "t", ASSISTANT_TOKEN: "s", ASSISTANT_FOLDER: "/", VAULT: fakeBucket({ "content/a.md": "a" }) };
+	const r = await worker.fetch(new Request("https://w/api/files", { headers: { Authorization: "Bearer s" } }), whole);
+	assert.equal(r.status, 500);
+	const unset = { WR1T3R_TOKEN: "t", VAULT: fakeBucket({ "content/assistant/a.md": "a" }) };
+	const r2 = await worker.fetch(new Request("https://w/api/files", { headers: { Authorization: "Bearer " } }), unset);
+	assert.equal(r2.status, 401);
+});
+
+test("ASSISTANT_READ lets ASSISTANT_TOKEN list and read more notes, never write them", async () => {
+	const files = {
+		"content/assistant/dashboard.md": "dash",
+		"content/docs/Critical Tasks.md": "crit",
+		"content/docs/To Do's.md": "todo",
+		"content/docs/Shopping.md": "milk",
+		"content/Daily/2026-12-30.md": "day",
+		"content/Daily/2026-12-30 Health.md": "steps",
+		"content/Daily/old/2026-01-01.md": "nested",
+		"content/daily/2026-12-29.md": "lower",
+		"content/People/Mom/Meds/2026-12-30 meds.md": "meds",
+	};
+	const e = { ASSISTANT_TOKEN: "s", ASSISTANT_READ: "content/docs/Critical Tasks.md, content/docs/To Do's.md, content/Daily/????-??-??.md, content/notes/", VAULT: fakeBucket({ ...files, "content/notes/a.md": "n" }) };
+	const as = (path, init = {}) => worker.fetch(new Request("https://w" + path, { ...init, headers: { Authorization: "Bearer s", ...init.headers } }), e);
+	const read = (paths) => as("/api/files/read", { method: "POST", body: JSON.stringify({ paths }) });
+
+	const list = await (await as("/api/files")).json();
+	assert.deepEqual(list.files.map((f) => f.path), ["content/Daily/2026-12-30.md", "content/assistant/dashboard.md", "content/docs/Critical Tasks.md", "content/docs/To Do's.md", "content/notes/a.md"]);
+
+	const r = await read(["content/docs/To Do's.md", "content/Daily/2026-12-30.md", "content/notes/a.md"]);
+	assert.equal(r.status, 200);
+	assert.deepEqual((await r.json()).files.map((f) => Buffer.from(f.data, "base64").toString()), ["todo", "day", "n"]);
+	for (const p of ["content/Daily/2026-12-30 Health.md", "content/Daily/old/2026-01-01.md", "content/daily/2026-12-29.md", "content/docs/Shopping.md", "content/People/Mom/Meds/2026-12-30 meds.md"])
+		assert.equal((await read([p])).status, 400, "can't read " + p);
+
+	for (const p of ["content/docs/To Do's.md", "content/Daily/2026-12-30.md", "content/Daily/2026-12-31.md", "content/notes/b.md"]) {
+		const w = await as("/api/file?path=" + encodeURIComponent(p), { method: "PUT", body: "x", headers: p.endsWith("31.md") || p.endsWith("b.md") ? { "If-None-Match": "*" } : { "If-Match": "e-" + p } });
+		assert.equal(w.status, 400, "can't write " + p);
+	}
+	assert.equal(new TextDecoder().decode(e.VAULT.map.get("content/docs/To Do's.md").body), "todo");
+	assert.equal(e.VAULT.map.has("content/Daily/2026-12-31.md"), false);
+});
