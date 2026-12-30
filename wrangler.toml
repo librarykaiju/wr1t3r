@@ -29,8 +29,10 @@ TRANSCRIPTS_FOLDER = "content/docs/transcripts"
 # read and write, no delete). Keep it out of the website too.
 ASSISTANT_FOLDER = "content/assistant"
 # Notes it may also list and read, never write: the two task lists and the
-# daily notes (not the "YYYY-MM-DD Health.md" notes beside them).
-ASSISTANT_READ = "content/docs/Critical Tasks.md, content/docs/To Do's.md, content/Daily/????-??-??.md"
+# daily notes (not the "YYYY-MM-DD Health.md" notes beside them). Matching
+# is exact-case, and the daily folder has been _daily/, Daily/ and daily/
+# over time, so all three are listed.
+ASSISTANT_READ = "content/docs/Critical Tasks.md, content/docs/To Do's.md, content/daily/????-??-??.md, content/Daily/????-??-??.md, content/_daily/????-??-??.md"
 # The whole bucket is copied hourly into this folder at the top of Google
 # Drive (worker/backup.js); remove the line to stop. Uses the Google sign-in
 # below, which needs the Drive scope.
