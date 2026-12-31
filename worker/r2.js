@@ -11,7 +11,7 @@ export function r2Backend(bucket, prefix) {
 				const page = await bucket.list({ prefix, cursor, limit: 1000 });
 				for (const o of page.objects) {
 					if (o.key.endsWith("/")) continue;
-					files.push({ path: o.key.slice(prefix.length), version: o.etag, size: o.size });
+					files.push({ path: o.key.slice(prefix.length), version: o.etag, size: o.size, modified: o.uploaded ? new Date(o.uploaded).getTime() : undefined });
 				}
 				cursor = page.truncated ? page.cursor : undefined;
 			} while (cursor);

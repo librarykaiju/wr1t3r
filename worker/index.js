@@ -95,6 +95,15 @@
 //                                  to the end of ASSISTANT_TODO (default
 //                                  content/docs/To Do's.md), #todo added where a line has
 //                                  neither #todo nor #crit -> {"path", "version"}. Adds only.
+//   GET    /api/assistant/tasks    every open #crit and #todo task in the vault, the way
+//                                  the task lists gather them (not health notes, templates
+//                                  or ASSISTANT_TASKS_SKIP) -> {"today", "tasks": [{path,
+//                                  line, text, due, list}]}. Read only.
+//   POST   /api/assistant/done     JSON {path, text, line?}: ticks that open #crit or #todo
+//                                  task ([x] and ✅ today), the only change to the note.
+//                                  Never unticks. See src/assistanttasks.js.
+//   GET    /api/calendar/events    and POST (add an event), as for the main token; never
+//                                  DELETE or /api/calendar/import.
 
 import { r2Backend } from "./r2.js";
 import { githubBackend } from "./github.js";
@@ -118,6 +127,7 @@ import { readPush, hasData, applyPush, healthNotePath, newHealthNote } from "../
 import { findTemplate, renderTemplate, DAILY_FOLDER } from "../src/daily.js";
 import { ownFolderIn } from "../src/build.js";
 import { cleanAddition, appendToSection, headingFrom, cleanTasks, appendTasks } from "../src/assistantdaily.js";
+import { openTasks, tickTask, isHealthNote } from "../src/assistanttasks.js";
 
 // Matches READ_BATCH in src/sync.js.
 const READ_BATCH = 25;
@@ -207,7 +217,12 @@ const ASSISTANT_FOLDER = "content/assistant/";
 function isAssistantRoute(request, url) {
 	const m = request.method;
 	const p = url.pathname;
-	return (p === "/api/files" && m === "GET") || (p === "/api/files/read" && m === "POST") || (p === "/api/file" && m === "PUT") || ((p === "/api/assistant/daily" || p === "/api/assistant/todo") && m === "POST");
+	return (p === "/api/files" && m === "GET") || (p === "/api/files/read" && m === "POST") || (p === "/api/file" && m === "PUT")
+		|| ((p === "/api/assistant/daily" || p === "/api/assistant/todo" || p === "/api/assistant/done") && m === "POST")
+		|| (p === "/api/assistant/tasks" && m === "GET")
+		// Google Calendar through the Worker's own sign-in: read events and add
+		// one. Never delete or import.
+		|| (p === "/api/calendar/events" && (m === "GET" || m === "POST"));
 }
 function assistantFolder(env) {
 	let folder = String(env.ASSISTANT_FOLDER || ASSISTANT_FOLDER).trim().replace(/^\/+/, "");
@@ -223,6 +238,9 @@ async function assistantApi(request, env, url) {
 	try {
 		if (url.pathname === "/api/assistant/daily") return json(await assistantDaily(request, backend(env), env, isExcluded));
 		if (url.pathname === "/api/assistant/todo") return json(await assistantTodo(request, backend(env), env, isExcluded));
+		if (url.pathname === "/api/assistant/tasks") return json(await assistantTasks(backend(env), env, isExcluded));
+		if (url.pathname === "/api/assistant/done") return json(await assistantDone(request, backend(env), env, isExcluded));
+		if (url.pathname === "/api/calendar/events") return json(await calendarApi(request, env, url));
 		return (await api(request, backend(env), url, outside)) || json({ error: "Not found" }, 404);
 	} catch (err) {
 		if (err instanceof HttpError) return json({ error: err.message, ...err.extra }, err.status);
@@ -477,6 +495,63 @@ async function assistantTodo(request, store, env, isExcluded) {
 		if (r.ok) return { path, version: r.version };
 	}
 	throw new HttpError(409, "The To Do's note kept changing; try again");
+}
+
+// Today, "YYYY-MM-DD", in TIMEZONE.
+function assistantToday(env) {
+	try { return stamp(new Date(), env.TIMEZONE || "America/Chicago").slice(0, 10); } catch { return stamp(new Date(), "UTC").slice(0, 10); }
+}
+
+// Notes whose tasks the assistant sees: every note but excluded ones, health
+// notes, templates and ASSISTANT_TASKS_SKIP's folders and patterns.
+function taskNotePaths(files, env, isExcluded) {
+	const skip = readOnlyMatcher(env.ASSISTANT_TASKS_SKIP);
+	return files.filter((f) => isNotePath(f.path) && !isExcluded(f.path) && !isHealthNote(f.path) && !skip(f.path));
+}
+
+// Reads the given notes, MAX_TASK_NOTES at most (the newest, when R2 says
+// when each changed), a batch at a time. -> { notes: {path: text}, partial }
+const MAX_TASK_NOTES = 800;
+async function readNotes(store, files) {
+	const partial = files.length > MAX_TASK_NOTES;
+	const pick = partial ? [...files].sort((a, b) => (b.modified || 0) - (a.modified || 0)).slice(0, MAX_TASK_NOTES) : files;
+	const notes = {};
+	for (let i = 0; i < pick.length; i += 25) {
+		await Promise.all(pick.slice(i, i + 25).map(async (f) => {
+			const r = await store.read(f.path);
+			if (r) notes[f.path] = new TextDecoder().decode(r.bytes);
+		}));
+	}
+	return { notes, partial };
+}
+
+// GET /api/assistant/tasks: every open #crit and #todo task in the vault,
+// as the Critical Tasks and To Do's lists gather them. Read only.
+async function assistantTasks(store, env, isExcluded) {
+	const today = assistantToday(env);
+	const { notes, partial } = await readNotes(store, taskNotePaths(await store.list(), env, isExcluded));
+	return { today, tasks: openTasks(notes, today), ...(partial ? { partial: true } : {}) };
+}
+
+// POST /api/assistant/done {path, text, line?}: ticks one open #crit or
+// #todo task, done today. Nothing else in the note changes, and a done task
+// is never unticked. Read and conditional write, tried again if a sync wrote
+// the note in between.
+async function assistantDone(request, store, env, isExcluded) {
+	const body = await request.json().catch(() => null);
+	const path = typeof body?.path === "string" ? body.path : "";
+	if (!path || !isNotePath(path) || isExcluded(path) || isHealthNote(path) || readOnlyMatcher(env.ASSISTANT_TASKS_SKIP)(path)) throw new HttpError(400, "Send JSON {path, text, line?}: a task from /api/assistant/tasks");
+	const line = Number.isInteger(body.line) ? body.line : null;
+	const day = assistantToday(env);
+	for (let i = 0; i < 4; i++) {
+		const f = await store.read(path);
+		if (!f) throw new HttpError(404, "No such note");
+		const r = tickTask(new TextDecoder().decode(f.bytes), line, body.text, day);
+		if (r.error) throw new HttpError(r.status, r.error);
+		const w = await store.write(path, new TextEncoder().encode(r.text), f.version);
+		if (w.ok) return { path, line: r.line, task: r.task, version: w.version };
+	}
+	throw new HttpError(409, "The note kept changing; try again");
 }
 
 function unquote(v) {
