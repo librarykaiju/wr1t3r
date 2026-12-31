@@ -37,6 +37,10 @@ ASSISTANT_READ = "content/docs/Critical Tasks.md, content/docs/To Do's.md, conte
 # and the task list it may add tasks to.
 ASSISTANT_HEADING = "## From Apollo"
 ASSISTANT_TODO = "content/docs/To Do's.md"
+# Its task list (GET /api/assistant/tasks, and ticking with /done) is every
+# open #crit and #todo task in the vault, as the lists show them, minus health
+# notes. Folders or patterns to leave out of it too, comma separated, e.g.
+# ASSISTANT_TASKS_SKIP = "content/journal/"
 # The whole bucket is copied hourly into this folder at the top of Google
 # Drive (worker/backup.js); remove the line to stop. Uses the Google sign-in
 # below, which needs the Drive scope.

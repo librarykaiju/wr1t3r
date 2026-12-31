@@ -349,3 +349,42 @@ test("POST /api/assistant/todo adds task lines to the To Do's note only", async 
 	const d = await (await post("- noted", "/api/assistant/daily")).json();
 	assert.ok(new TextDecoder().decode(e.VAULT.map.get(d.path).body).includes("## From Apollo\n- noted\n"), "ASSISTANT_HEADING names the daily section");
 });
+
+test("ASSISTANT_TOKEN reads every open list task and ticks one, nothing more", async () => {
+	const e = {
+		ASSISTANT_TOKEN: "s",
+		EXCLUDE: "content/private/",
+		ASSISTANT_TASKS_SKIP: "content/journal/",
+		VAULT: fakeBucket({
+			"content/projects/roof.md": "# Roof\n- [ ] call roofer #crit\n- [ ] plain\n",
+			"content/docs/To Do's.md": "- [ ] buy filter #todo\n",
+			"content/daily/2026-12-30 Health.md": "- [ ] meds #crit\n",
+			"content/private/x.md": "- [ ] secret #crit\n",
+			"content/journal/j.md": "- [ ] journal #todo\n",
+		}),
+	};
+	const as = (path, init = {}) => worker.fetch(new Request("https://w" + path, { ...init, headers: { Authorization: "Bearer s", ...init.headers } }), e);
+	const r = await as("/api/assistant/tasks");
+	assert.equal(r.status, 200);
+	const { tasks } = await r.json();
+	assert.deepEqual(tasks.map((t) => t.text), ["call roofer #crit", "buy filter #todo"], "no health, excluded or skipped notes");
+	const done = (body) => as("/api/assistant/done", { method: "POST", body: JSON.stringify(body) });
+	const ok = await done({ path: "content/projects/roof.md", line: 1, text: "call roofer #crit" });
+	assert.equal(ok.status, 200);
+	assert.match(new TextDecoder().decode(e.VAULT.map.get("content/projects/roof.md").body), /^# Roof\n- \[x\] call roofer #crit ✅ \d{4}-\d{2}-\d{2}\n- \[ \] plain\n$/);
+	assert.equal((await done({ path: "content/projects/roof.md", line: 1, text: "call roofer #crit" })).status, 404, "its words changed, so it's not found again");
+	assert.equal((await done({ path: "content/projects/roof.md", text: "plain" })).status, 400, "untagged");
+	for (const path of ["content/daily/2026-12-30 Health.md", "content/private/x.md", "content/journal/j.md", "content/x.png"])
+		assert.equal((await done({ path, text: "meds #crit" })).status, 400, path);
+	assert.equal(new TextDecoder().decode(e.VAULT.map.get("content/daily/2026-12-30 Health.md").body), "- [ ] meds #crit\n");
+});
+
+test("ASSISTANT_TOKEN may read and add calendar events, never delete or import", async () => {
+	const e = { ASSISTANT_TOKEN: "s", VAULT: fakeBucket({}) };
+	const as = (path, method = "GET") => worker.fetch(new Request("https://w" + path, { method, headers: { Authorization: "Bearer s" }, ...(method === "POST" ? { body: "{}" } : {}) }), e);
+	// Not set up here, so the calendar route itself answers 404, past the key check.
+	assert.equal((await as("/api/calendar/events?from=2026-12-30&to=2026-12-31")).status, 404);
+	assert.equal((await as("/api/calendar/events", "POST")).status, 404);
+	assert.equal((await as("/api/calendar/events?calendar=c&id=i", "DELETE")).status, 401);
+	assert.equal((await as("/api/calendar/import", "POST")).status, 401);
+});
